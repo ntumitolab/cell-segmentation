@@ -1,10 +1,17 @@
 # Mitochondrial segmentation by Ping-Yu and Shuan-Zhih
 
-import numpy as np
-from PIL import Image, ImageDraw
-import os
-import cv2
 import csv
+import os
+import re
+
+import cv2
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from PIL import Image, ImageDraw
+from skan import Skeleton, draw, summarize
+from skimage.exposure import adjust_sigmoid
+from skimage.morphology import skeletonize
 
 # assign path of folder
 npy_folder = input("Please enter the npy folder:")
@@ -26,7 +33,7 @@ if not os.path.exists(output_folder):
 # enter the pixel_size
 pixel_size = float(input("Please enter the pixel size (microns):"))
 
-# get all .npy files - 排除 merged_seg.npy 檔案，只處理原始分割檔案
+# get all .npy files - exclude merged_seg.npy files, only process original segmentation files
 npy_files = [f for f in os.listdir(npy_folder)
              if f.endswith('_seg.npy')
              and not f.endswith('_merged_seg.npy')]
@@ -38,14 +45,14 @@ for nf in npy_files:
 for npy_file in npy_files:
     npy_path = os.path.join(npy_folder, npy_file)
 
-    # 尋找對應的圖片檔案 - 支援多種格式
+    # Find the corresponding image file - multiple formats supported
     image_file = None
     image_path = None
 
-    # 根據 NPY 檔案名稱生成可能的圖片檔案名稱
+    # Derive the possible image file name from the NPY file name
     base_name = npy_file.replace('_seg.npy', '')
 
-    # 嘗試多種可能的圖片格式
+    # Try several possible image formats
     possible_extensions = ['.jpg', '.jpeg', '.tif', '.tiff', '.png', '.JPG', '.JPEG', '.TIF', '.TIFF', '.PNG']
 
     for ext in possible_extensions:
@@ -61,23 +68,23 @@ for npy_file in npy_files:
         print(f"Error: Corresponding image file not found for {npy_file}")
         print(f"  Looking for: {base_name}.[jpg/jpeg/tif/tiff/png]")
 
-        # 列出資料夾中的可用檔案供參考
+        # List available files in the folder for reference
         print(f"  Available image files in {tif_folder}:")
         available_files = [f for f in os.listdir(tif_folder)
                           if f.lower().endswith(('.jpg', '.jpeg', '.tif', '.tiff', '.png'))]
-        for af in available_files[:5]:  # 只顯示前5個
+        for af in available_files[:5]:  # only show the first 5
             print(f"    - {af}")
         if len(available_files) > 5:
             print(f"    ... and {len(available_files) - 5} more files")
         continue
 
     print(f"Processing: {npy_file} -> {image_file}")
-    tif_path = image_path  # 為了保持後續程式碼相容性
+    tif_path = image_path  # keep later code compatible
 
-    # 為每個圖片建立對應的 CSV 檔案
+    # Create a CSV file for each image
     csv_filename = os.path.join(os.path.dirname(tif_folder), f'{os.path.splitext(image_file)[0]}_measurements.csv')
 
-    # 開啟該圖片對應的 CSV 檔案
+    # Open the CSV file for this image
     with open(csv_filename, mode='w', newline='', encoding='utf-8') as csv_file:
         fieldnames = ['cell_id', 'tif_file', 'area (square microns)', 'perimeter (microns)', 'aspect_ratio', 'cell_length', 'axial_ratio', 'elongation_ratio', 'convex_hull_area', 'solidity', 'eccentricity', 'circularity']
         writer = csv.DictWriter(csv_file, fieldnames=fieldnames)
@@ -103,7 +110,7 @@ for npy_file in npy_files:
 
                 # construct a new grayscale image
                 height, width = masks.shape
-                new_img = Image.new('L', (width, height), color='white')  # 'L'代表灰度模式
+                new_img = Image.new('L', (width, height), color='white')  # 'L' means grayscale mode
                 draw = ImageDraw.Draw(new_img)
 
                 # draw different colors to all masks of image
@@ -251,65 +258,41 @@ for npy_file in npy_files:
 
 print("All images processed successfully!")
 
-import cv2
-import numpy as np
-from matplotlib import pyplot as plt
-from mpl_toolkits.axes_grid1 import make_axes_locatable
-
-
-import os
-import csv
-from itertools import zip_longest
-from scipy import ndimage
-import pandas as pd
-from skimage import morphology
-import scipy.ndimage as ndi
-from skimage import img_as_ubyte
-from skimage.exposure import adjust_sigmoid
-from skimage.morphology import skeletonize
-
-from skan import Skeleton, summarize
-from skan import draw
-import math
-from scipy import stats
-import seaborn as sns
-
 if cb_or_mito == '0':
     def create_cell_to_original_mapping():
-        """建立分割細胞圖片與原始圖片的對應關係"""
+        """Build the mapping between segmented cell images and original images"""
         mapping_file = os.path.join(os.path.dirname(tif_folder), 'cell_to_original_mapping.csv')
 
-        print(f"\n建立細胞圖片與原始圖片的對應關係...")
-        print(f"搜尋資料夾: {output_folder}")
-        print(f"對應關係儲存至: {mapping_file}")
+        print(f"\nBuilding mapping between cell images and original images...")
+        print(f"Searching folder: {output_folder}")
+        print(f"Mapping will be saved to: {mapping_file}")
 
-        # 收集所有分割出的細胞圖片
+        # Collect all segmented cell images
         cell_files = []
         for file in os.listdir(output_folder):
             if file.lower().endswith(('.tif', '.tiff')):
                 cell_files.append(file)
 
-        print(f"找到 {len(cell_files)} 個細胞圖片")
+        print(f"Found {len(cell_files)} cell images")
 
-        # 建立對應關係
+        # Build the mapping
         mapping_data = []
 
         for cell_file in cell_files:
-            # 從細胞檔名解析原始檔名
-            # 例如: "0724 AC16 DOX 1-1.czi (RGB)_seg_0.tif" -> "0724 AC16 DOX 1-1.czi (RGB)"
+            # Parse the original file name from the cell file name
+            # e.g.: "0724 AC16 DOX 1-1.czi (RGB)_seg_0.tif" -> "0724 AC16 DOX 1-1.czi (RGB)"
 
-            # 移除檔案副檔名
+            # Remove the file extension
             base_name = os.path.splitext(cell_file)[0]
 
-            # 移除細胞編號後綴 (例如 "_0", "_1", "_2" 等)
-            import re
-            # 匹配模式: 以 "_數字" 結尾
+            # Remove the cell index suffix (e.g. "_0", "_1", "_2", etc.)
+            # Pattern: ends with "_<digits>"
             original_base = re.sub(r'_\d+$', '', base_name)
 
-            # 如果還包含 "_seg"，也要移除
+            # Also remove "_seg" if present
             original_base = original_base.replace('_seg', '')
 
-            # 尋找對應的原始圖片
+            # Find the corresponding original image
             original_image = None
             possible_extensions = ['.jpg', '.jpeg', '.tif', '.tiff', '.png', '.JPG', '.JPEG', '.TIF', '.TIFF', '.PNG']
 
@@ -321,7 +304,7 @@ if cb_or_mito == '0':
                     break
 
             if original_image is None:
-                print(f"警告: 找不到 {cell_file} 對應的原始圖片")
+                print(f"Warning: original image not found for {cell_file}")
                 original_image = "NOT_FOUND"
 
             mapping_data.append({
@@ -331,35 +314,34 @@ if cb_or_mito == '0':
                 'Original_Base_Name': original_base
             })
 
-        # 儲存對應關係到 CSV
-        import pandas as pd
+        # Save the mapping to CSV
         df_mapping = pd.DataFrame(mapping_data)
         df_mapping.to_csv(mapping_file, index=False)
 
-        print(f"對應關係已儲存至: {mapping_file}")
-        print(f"共建立 {len(mapping_data)} 個對應關係")
+        print(f"Mapping saved to: {mapping_file}")
+        print(f"Created {len(mapping_data)} mappings")
 
-        # 顯示統計資訊
+        # Show statistics
         found_count = len([m for m in mapping_data if m['Original_Image'] != 'NOT_FOUND'])
-        print(f"成功配對: {found_count}/{len(mapping_data)}")
+        print(f"Successfully matched: {found_count}/{len(mapping_data)}")
 
         if found_count < len(mapping_data):
             not_found = [m['Cell_Image'] for m in mapping_data if m['Original_Image'] == 'NOT_FOUND']
-            print(f"未配對的細胞圖片: {not_found[:5]}{'...' if len(not_found) > 5 else ''}")
+            print(f"Unmatched cell images: {not_found[:5]}{'...' if len(not_found) > 5 else ''}")
 
         return df_mapping
 
-    # 先建立對應關係
+    # Build the mapping first
     mapping_df = create_cell_to_original_mapping()
 
     def list_dir_images(path, list_to_read, list_to_save, list_of_name):
         for file in os.listdir(path):
             file_path = os.path.join(path, file)
-            # 支援多種圖片格式
+            # Multiple image formats supported
             if os.path.splitext(file_path)[1].lower() in ['.tif', '.tiff', '.jpg', '.jpeg', '.png']:
                 list_to_read.append(file_path)
                 list_to_save.append((os.path.splitext(file_path)[0] + ' mask.png'))
-                # 取得檔案名稱（不含副檔名）
+                # Get the file name (without extension)
                 base_name = os.path.splitext(os.path.basename(file_path))[0]
                 list_of_name.append(base_name)
         return list_to_read, list_to_save, list_of_name
@@ -448,41 +430,41 @@ if cb_or_mito == '0':
 
 
     def binary_mitochondria_per_cell_from_original():
-        """對每張原始圖片中的每個細胞進行粒線體分析，每個細胞一行資料"""
+        """Analyze mitochondria for every cell in every original image, one row per cell"""
         summary_dir = os.path.join(os.path.dirname(tif_folder), 'mito_analysis_per_cell/')
         if not os.path.isdir(summary_dir):
             os.makedirs(summary_dir)
 
-        print(f"\n開始對原始圖片中的每個細胞進行粒線體分析...")
-        print(f"使用分割細胞圖片: {output_folder}")
-        print(f"結果儲存至: {summary_dir}")
+        print(f"\nStarting mitochondria analysis for each cell in the original images...")
+        print(f"Using segmented cell images: {output_folder}")
+        print(f"Results saved to: {summary_dir}")
 
-        # 載入對應關係
+        # Load the mapping
         mapping_file = os.path.join(os.path.dirname(tif_folder), 'cell_to_original_mapping.csv')
         if os.path.exists(mapping_file):
             mapping_df = pd.read_csv(mapping_file)
-            print(f"載入對應關係檔案: {mapping_file}")
+            print(f"Loaded mapping file: {mapping_file}")
         else:
-            print("錯誤: 找不到對應關係檔案")
+            print("Error: mapping file not found")
             return
 
-        # 按原始圖片分組
+        # Group by original image
         original_images = mapping_df['Original_Image'].unique()
 
         for original_img in original_images:
             if original_img == 'NOT_FOUND':
                 continue
 
-            print(f"\n處理原始圖片: {original_img}")
+            print(f"\nProcessing original image: {original_img}")
 
-            # 獲取該原始圖片對應的所有細胞
+            # Get all cells belonging to this original image
             cells_for_this_image = mapping_df[mapping_df['Original_Image'] == original_img]
 
-            # 為該原始圖片建立 CSV 檔案
+            # Create a CSV file for this original image
             base_filename = os.path.splitext(original_img)[0]
             csv_filename = os.path.join(summary_dir, f'{base_filename}_cells_mito_analysis.csv')
 
-            # 建立 DataFrame 來儲存該圖片所有細胞的資料
+            # Create a DataFrame to hold the data of all cells in this image
             df_results = pd.DataFrame(columns=[
                 'Cell_Image', 'Original_Image', 'Cell_ID',
                 'Total_Counts_of_Mitochondria', 'Total_Mitochondrial_Area',
@@ -494,50 +476,50 @@ if cb_or_mito == '0':
 
             cell_count = 0
 
-            # 處理該圖片的每個細胞
+            # Process each cell in this image
             for _, row in cells_for_this_image.iterrows():
                 cell_filename = row['Cell_Image']
                 cell_path = os.path.join(output_folder, cell_filename)
 
                 if not os.path.exists(cell_path):
-                    print(f"  跳過: {cell_filename} (檔案不存在)")
+                    print(f"  Skipped: {cell_filename} (file does not exist)")
                     continue
 
-                print(f"  分析細胞: {cell_filename}")
+                print(f"  Analyzing cell: {cell_filename}")
 
                 try:
-                    # 讀取細胞圖片
+                    # Read the cell image
                     img = cv2.imread(cell_path, 0)
 
                     if img is None or img.size == 0:
-                        print(f"    跳過: 無法載入圖片")
+                        print(f"    Skipped: image could not be loaded")
                         continue
 
                     # Apply Gaussian filter
                     img = cv2.GaussianBlur(img, (7, 7), 0)
 
-                    # 檢查非零像素
+                    # Check for non-zero pixels
                     non_zero_pixels = img[img > 0].flatten()
                     if non_zero_pixels.size == 0:
-                        print(f"    跳過: 沒有非零像素")
+                        print(f"    Skipped: no non-zero pixels")
                         continue
 
-                    # 進行粒線體分析
+                    # Run mitochondria analysis
                     background = np.argmax(np.bincount(list(img[img > 0].flatten())))
                     ret, thresh = cv2.threshold(img[img > background], 0, 255, cv2.THRESH_OTSU)
                     img2 = adjust_sigmoid(img, (ret / 255) + 0.04, 7)
                     img2 = np.uint8(img2)
                     ret2, binary2 = cv2.threshold(img2, 0, 255, cv2.THRESH_OTSU)
 
-                    # 生成骨架圖檔名
+                    # Generate skeleton image file names
                     cell_base = os.path.splitext(cell_filename)[0]
                     skeleton_path = os.path.join(summary_dir, f'{cell_base}_skeleton.png')
                     skeleton_mito_path = os.path.join(summary_dir, f'{cell_base}_skeleton_mito.png')
 
-                    # 分析該細胞的粒線體資料
+                    # Analyze mitochondria data of this cell
                     mito_results = particle_skeleton_analysis(img2, binary2, skeleton_path, skeleton_mito_path)
 
-                    # 添加到結果 DataFrame
+                    # Append to the results DataFrame
                     new_row = pd.DataFrame({
                         'Cell_Image': [cell_filename],
                         'Original_Image': [original_img],
@@ -555,46 +537,46 @@ if cb_or_mito == '0':
 
                     df_results = pd.concat([df_results, new_row], ignore_index=True)
 
-                    # 儲存細胞遮罩圖
+                    # Save the cell mask image
                     plt.imsave(os.path.join(summary_dir, f'{cell_base}_mask.png'), binary2, cmap="gray", vmax=255, vmin=0)
 
                     cell_count += 1
-                    print(f"    完成: 細胞 {cell_count}")
+                    print(f"    Done: cell {cell_count}")
 
                 except Exception as e:
-                    print(f"    錯誤: {e}")
+                    print(f"    Error: {e}")
                     continue
 
-            # 儲存該原始圖片的 CSV 檔案
+            # Save the CSV file for this original image
             if len(df_results) > 0:
                 df_results.to_csv(csv_filename, index=False)
-                print(f"  儲存 CSV: {csv_filename} ({len(df_results)} 個細胞)")
+                print(f"  Saved CSV: {csv_filename} ({len(df_results)} cells)")
             else:
-                print(f"  警告: {original_img} 沒有成功分析的細胞")
+                print(f"  Warning: no cells were successfully analyzed for {original_img}")
 
-        print("\n所有原始圖片的細胞粒線體分析完成!")
+        print("\nMitochondria analysis of cells in all original images completed!")
 
     def binary_mitochondria_original_images():
-        # 直接處理原始圖片檔案，而不是分割後的細胞圖片
+        # Process the original image files directly, not the segmented cell images
         summary_dir = os.path.join(os.path.dirname(tif_folder), 'mito_analysis_results/')
         if not os.path.isdir(summary_dir):
             os.makedirs(summary_dir)
 
-        print(f"\n開始對原始圖片進行粒線體分析...")
-        print(f"處理資料夾: {tif_folder}")
-        print(f"結果儲存至: {summary_dir}")
+        print(f"\nStarting mitochondria analysis on original images...")
+        print(f"Processing folder: {tif_folder}")
+        print(f"Results saved to: {summary_dir}")
 
-        # 直接處理原始圖片資料夾中的檔案
+        # Process files in the original image folder directly
         for filename in os.listdir(tif_folder):
-            # 支援多種圖片格式
+            # Multiple image formats supported
             if filename.lower().endswith(('.tif', '.tiff', '.jpg', '.jpeg', '.png')):
-                # 為每張圖片建立個別的 CSV 檔案
+                # Create a separate CSV file for each image
                 base_filename = os.path.splitext(filename)[0]
                 csv_filename = os.path.join(summary_dir, f'{base_filename}_mito_analysis.csv')
 
                 print(f"Processing mitochondria analysis for: {filename}")
 
-                # 建立該圖片的 DataFrame
+                # Create the DataFrame for this image
                 df = pd.DataFrame(columns=['Image_Name', 'Total_Counts_of_Mitochondria', 'Total_Mitochondrial_Area', 'Average_Mitochondrial_Area', 'Average_Mitochondrial_Perimeter', 'Average_Mitochondrial_Solidity',
                             'Max_Mitochondrial_Area_Total_Mitochondrial_Area', 'Branch_Number_per_Mitochondria', 'Branch_Length_per_Mitochondria', 'Average_Node_Degree'])
 
@@ -603,16 +585,16 @@ if cb_or_mito == '0':
                 # Apply Gaussian filter
                 img = cv2.GaussianBlur(img, (7, 7), 0)
 
-                # 检查图像是否成功加载
+                # Check whether the image was loaded successfully
                 if img is None or img.size == 0:
                     print(f"Skipping {filename}: Image could not be loaded or is empty.")
-                    continue  # 跳过该图像，处理下一个
+                    continue  # skip this image, move on to the next
 
-                # 检查非零像素
+                # Check for non-zero pixels
                 non_zero_pixels = img[img > 0].flatten()
                 if non_zero_pixels.size == 0:
                     print(f"Skipping {filename}: No non-zero pixels found.")
-                    continue  # 跳过该图像，处理下一个
+                    continue  # skip this image, move on to the next
 
                 try:
                     background = np.argmax(np.bincount(list(img[img > 0].flatten())))
@@ -624,16 +606,16 @@ if cb_or_mito == '0':
                     skeleton_path = os.path.join(summary_dir, base_filename + ' skeleton.png')
                     skeleton_mito_path = os.path.join(summary_dir, base_filename + ' skeleton mito.png')
 
-                    # 分析該圖片的粒線體資料
+                    # Analyze mitochondria data of this image
                     mito_results = particle_skeleton_analysis(img2, binary2, skeleton_path, skeleton_mito_path)
                     df.loc[len(df)] = [base_filename] + list(mito_results)
 
-                    # 儲存該圖片的 CSV 檔案
+                    # Save the CSV file for this image
                     df = df.set_index('Image_Name')
                     df.to_csv(csv_filename)
                     print(f"Mitochondria analysis saved to {csv_filename}")
 
-                    # 修改保存路径为 summary_dir 下
+                    # Save under summary_dir
                     plt.imsave(os.path.join(summary_dir, base_filename + ' mask.png'), binary2, cmap="gray", vmax=255, vmin=0)
 
                 except Exception as e:
@@ -643,42 +625,42 @@ if cb_or_mito == '0':
         print("All mitochondria analysis completed!")
 
     def binary_mitochondria_segmented_cells():
-        # 處理分割後的細胞圖片
+        # Process the segmented cell images
         summary_dir = os.path.join(os.path.dirname(tif_folder), 'mito_analysis_segmented_cells/')
         if not os.path.isdir(summary_dir):
             os.makedirs(summary_dir)
 
-        print(f"\n開始對分割細胞進行粒線體分析...")
-        print(f"處理資料夾: {output_folder}")
-        print(f"結果儲存至: {summary_dir}")
+        print(f"\nStarting mitochondria analysis on segmented cells...")
+        print(f"Processing folder: {output_folder}")
+        print(f"Results saved to: {summary_dir}")
 
-        # 載入對應關係
+        # Load the mapping
         mapping_file = os.path.join(os.path.dirname(tif_folder), 'cell_to_original_mapping.csv')
         if os.path.exists(mapping_file):
             mapping_df = pd.read_csv(mapping_file)
-            print(f"載入對應關係檔案: {mapping_file}")
+            print(f"Loaded mapping file: {mapping_file}")
         else:
-            print("警告: 找不到對應關係檔案，將使用檔案名稱推測")
+            print("Warning: mapping file not found, inferring from file names")
             mapping_df = None
 
-        # 處理分割後的細胞圖片
+        # Process the segmented cell images
         cell_files = [f for f in os.listdir(output_folder) if f.lower().endswith(('.tif', '.tiff'))]
 
         for filename in cell_files:
-            # 為每張細胞圖片建立個別的 CSV 檔案
+            # Create a separate CSV file for each cell image
             base_filename = os.path.splitext(filename)[0]
             csv_filename = os.path.join(summary_dir, f'{base_filename}_mito_analysis.csv')
 
             print(f"Processing mitochondria analysis for cell: {filename}")
 
-            # 找出對應的原始圖片
+            # Find the corresponding original image
             original_image = "Unknown"
             if mapping_df is not None:
                 match = mapping_df[mapping_df['Cell_Image'] == filename]
                 if not match.empty:
                     original_image = match.iloc[0]['Original_Image']
 
-            # 建立該細胞的 DataFrame
+            # Create the DataFrame for this cell
             df = pd.DataFrame(columns=['Cell_Image', 'Original_Image', 'Total Counts of Mitochondria', 'Total Mitochondrial Area', 'Average Mitochondrial Area', 'Average Mitochondrial Perimeter', 'Average Mitochondrial Solidity',
                         'Max Mitochondrial Area/Total Mitochondrial Area', 'Branch Number per Mitochondria', 'Branch Length per Mitochondria', 'Average Node Degree'])
 
@@ -692,7 +674,7 @@ if cb_or_mito == '0':
             # Apply Gaussian filter
             img = cv2.GaussianBlur(img, (7, 7), 0)
 
-            # 检查非零像素
+            # Check for non-zero pixels
             non_zero_pixels = img[img > 0].flatten()
             if non_zero_pixels.size == 0:
                 print(f"Skipping {filename}: No non-zero pixels found.")
@@ -708,16 +690,16 @@ if cb_or_mito == '0':
                 skeleton_path = os.path.join(summary_dir, base_filename + ' skeleton.png')
                 skeleton_mito_path = os.path.join(summary_dir, base_filename + ' skeleton mito.png')
 
-                # 分析該細胞的粒線體資料
+                # Analyze mitochondria data of this cell
                 mito_results = particle_skeleton_analysis(img2, binary2, skeleton_path, skeleton_mito_path)
                 df.loc[len(df)] = [filename, original_image] + list(mito_results)
 
-                # 儲存該細胞的 CSV 檔案
+                # Save the CSV file for this cell
                 df = df.set_index('Cell_Image')
                 df.to_csv(csv_filename)
                 print(f"Cell mitochondria analysis saved to {csv_filename}")
 
-                # 儲存遮罩圖
+                # Save the mask image
                 plt.imsave(os.path.join(summary_dir, base_filename + ' mask.png'), binary2, cmap="gray", vmax=255, vmin=0)
 
             except Exception as e:
@@ -726,20 +708,20 @@ if cb_or_mito == '0':
 
         print("All cell mitochondria analysis completed!")
 
-    # 讓用戶選擇分析模式
-    analysis_mode = input("選擇粒線體分析模式 - 原始圖片整張(1), 分割細胞個別(2), 或 每張原始圖片的所有細胞(3): ")
+    # Let the user choose the analysis mode
+    analysis_mode = input("Choose mitochondria analysis mode - whole original images(1), individual segmented cells(2), or all cells of each original image(3): ")
 
     if analysis_mode == '1':
-        # 整張原始圖片分析
+        # Whole original image analysis
         binary_mitochondria_original_images()
     elif analysis_mode == '2':
-        # 個別細胞分析
+        # Individual cell analysis
         binary_mitochondria_segmented_cells()
     elif analysis_mode == '3':
-        # 每張原始圖片的所有細胞分析
+        # Analysis of all cells in each original image
         binary_mitochondria_per_cell_from_original()
     else:
-        print("無效的選擇，預設使用模式 3")
+        print("Invalid choice, defaulting to mode 3")
         binary_mitochondria_per_cell_from_original()
 else:
     exit()
