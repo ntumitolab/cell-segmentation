@@ -2,3 +2,7 @@ tmp/
 *.7z
 .venv/
 __pycache__/
+*.czi
+*.mp4
+*.docx
+*.pptx
