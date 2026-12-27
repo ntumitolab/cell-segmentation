@@ -1,111 +1,194 @@
+import argparse
+import glob
 import os
+import sys
+
 import cv2
 import numpy as np
 from tifffile import imwrite
-import argparse
-import aicsimageio
-from aicsimageio.dimensions import Dimensions
-
-import glob
 from tqdm import tqdm
 
-# Get Arguments
-parser = argparse.ArgumentParser()
-parser.add_argument('--input_dir', default='/home/jackshih/Desktop/cell_images/new_kowt/czi/mito=c0_border=c2')
-parser.add_argument('--output_dir', default='/home/jackshih/Desktop/cell_images/new_kowt/mito_tif')
-parser.add_argument('--output_format', default='tif', choices=['png', 'tif', 'jpg'], help='Output format (png, tif, or jpg).')
-args = parser.parse_args()
 
-input_dir = args.input_dir
-output_dir = args.output_dir
-output_format = args.output_format
+def parse_resize(values):
+    """Parse --resize into a (width, height) tuple."""
+    if values is None:
+        return None
+    if len(values) == 1:
+        size = values[0]
+        if size <= 0:
+            raise ValueError("Resize dimensions must be positive.")
+        return (size, size)
+    if len(values) == 2:
+        width, height = values
+        if width <= 0 or height <= 0:
+            raise ValueError("Resize dimensions must be positive.")
+        return (width, height)
+    raise ValueError("--resize accepts 1 value (SIZE) or 2 values (WIDTH HEIGHT).")
 
-def convert_czi_to_image(input_file, output_dir, output_format):
 
-    # Read czi file
-    image = aicsimageio.AICSImage(input_file)
-    # image = aicsimageio.imread("1.czi")
-    # image = aicsimageio.AICSImage("1.czi")
-
-    image._dims = Dimensions("ZCTXY", np.shape(image))
-    # Sourse czi dimension check
-    image_dimensions = np.shape(image)
-    print("czi_dimensions:", image_dimensions)  # TCZYX
-
-    # Get the number of timepoints (T) in the czi file
-    timepoints = image_dimensions[2]
-
-    for t in tqdm(range(1), desc="Processing timepoints", unit="T"):
-        # Convert czi file to XYC 3 channels
-        print("reading a slice of images")
-        img = image.get_image_data("TCZXY", T = 4, C = 0)
-        
-        print("dim is", img.shape)
-        # img0 = img0.astype(np.uint8)
-        # cv2.imshow("img0", img0)
-        # cv2.waitKey(0)
-
-        # Ensure data type is uint8 (8-bit unsigned integer)
-        img = img.astype(np.uint16)
-
-        # check changed img dimensions
-        img_dimension = np.shape(img)
-        # delete null dimensions
-        img = np.squeeze(img) 
-        print("dim is", img.shape)
-        # print(img_dimension) 
-        print("converting to rgb")
-        # Convert the image to sRGB color space explicitly, handle the color space problem
-        #img_srgb = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
-
-        # Save the processed image to output directory
-        filename = os.path.splitext(os.path.basename(input_file))[0]
-        output_file = os.path.join(output_dir, f"{filename}_{4}.{output_format}")
-        
-        print("saving file")
-        if output_format == 'png':
-            # cv2.imwrite(output_file, img) # org
-            cv2.imwrite(output_file, img_srgb) # after convert
-        elif output_format == 'tif':
-            imwrite(output_file, img)
-        elif output_format == 'jpg':
-            # cv2.imwrite(output_file, img, [cv2.IMWRITE_JPEG_QUALITY, 95]) # org
-            cv2.imwrite(output_file, img_srgb, [cv2.IMWRITE_JPEG_QUALITY, 90]) # higher quality + after convert
+def save_image(img, output_file, output_format):
+    """Save a 2D/3D image in tif, png, or jpg format."""
+    if output_format == "tif":
+        imwrite(output_file, img)
+    elif output_format == "png":
+        cv2.imwrite(output_file, img)
+    elif output_format == "jpg":
+        if img.dtype != np.uint8:
+            if img.max() > img.min():
+                img_8 = cv2.normalize(img, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+            else:
+                img_8 = np.zeros_like(img, dtype=np.uint8)
         else:
-            print("Error: Invalid output format. Only 'png', 'tif', and 'jpg' are supported.")
+            img_8 = img
+        cv2.imwrite(output_file, img_8, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    else:
+        raise ValueError(f"Unsupported output format: {output_format}")
+
+
+def resolve_time_axis(dims_shape, timepoint):
+    """Determine which time/phase axis to read and which indices to export."""
+    t_end = max(dims_shape["T"]) if "T" in dims_shape else 0
+    h_end = max(dims_shape["H"]) if "H" in dims_shape else 0
+
+    if t_end == 0 and h_end == 0:
+        axis, length = None, 1
+    elif t_end >= h_end:
+        axis, length = "T", t_end
+    else:
+        axis, length = "H", h_end
+
+    if timepoint is not None:
+        if not (0 <= timepoint < length):
+            raise ValueError(
+                f"Requested timepoint {timepoint} is out of range [0, {length - 1}] "
+                f"for axis {axis or 'single-frame'}."
+            )
+        indices = [timepoint]
+    else:
+        indices = range(length)
+
+    return axis, indices
+
+
+def convert_czi_to_image(
+    input_file,
+    output_dir,
+    output_format="tif",
+    channel=0,
+    z_slice=0,
+    timepoint=None,
+    resize=None,
+):
+    """Convert a single .czi file into image file(s)."""
+    from aicspylibczi import CziFile
+
+    czi = CziFile(input_file)
+    dims_shape = czi.get_dims_shape()[0]
+    axis, indices = resolve_time_axis(dims_shape, timepoint)
+
+    filename = os.path.splitext(os.path.basename(input_file))[0]
+
+    for t in tqdm(indices, desc=f"Timepoints ({filename})", unit="frame"):
+        read_kwargs = {}
+        if "C" in dims_shape:
+            read_kwargs["C"] = channel
+        if "Z" in dims_shape:
+            read_kwargs["Z"] = z_slice
+        if axis is not None:
+            read_kwargs[axis] = t
+
+        img, _ = czi.read_image(**read_kwargs)
+        img = np.squeeze(img).astype(np.uint16)
+
+        if resize is not None:
+            img = cv2.resize(img, resize)
+
+        output_file = os.path.join(output_dir, f"{filename}_{t}.{output_format}")
+        save_image(img, output_file, output_format)
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        description="Convert .czi microscopy files to tif/png/jpg images, with optional resizing."
+    )
+    parser.add_argument("--input_dir", required=True, help="Directory containing .czi files.")
+    parser.add_argument("--output_dir", required=True, help="Directory to save converted images.")
+    parser.add_argument(
+        "--output_format",
+        default="tif",
+        choices=["tif", "png", "jpg"],
+        help="Output image format (default: tif).",
+    )
+    parser.add_argument(
+        "--channel",
+        type=int,
+        default=0,
+        help="Channel index (C) to extract (default: 0).",
+    )
+    parser.add_argument(
+        "--z_slice",
+        type=int,
+        default=0,
+        help="Z-slice index (Z) to extract (default: 0).",
+    )
+    parser.add_argument(
+        "--timepoint",
+        type=int,
+        default=None,
+        help="Single timepoint/phase index (T/H) to extract. Omit to export all.",
+    )
+    parser.add_argument(
+        "--resize",
+        type=int,
+        nargs="+",
+        default=None,
+        metavar="DIM",
+        help="Optional resize target: one int for square (SIZE) or two ints (WIDTH HEIGHT).",
+    )
+    return parser
+
+
+def main():
+    parser = build_parser()
+    args = parser.parse_args()
+
+    try:
+        resize = parse_resize(args.resize)
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    if not os.path.isdir(args.input_dir):
+        print(f"Error: Input directory '{args.input_dir}' does not exist.", file=sys.stderr)
+        sys.exit(1)
+
+    os.makedirs(args.output_dir, exist_ok=True)
+
+    czi_files = sorted(glob.glob(os.path.join(args.input_dir, "*.czi")))
+    if not czi_files:
+        print(f"No .czi files found in '{args.input_dir}'.")
+        return
+
+    try:
+        import aicspylibczi  # noqa: F401
+    except ImportError:
+        print(
+            "Error: 'aicspylibczi' is required to read .czi files. "
+            "Install it with e.g. 'uv add aicspylibczi' or 'pip install aicspylibczi'.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    for czi_file in tqdm(czi_files, desc="Processing czi files", unit="file"):
+        convert_czi_to_image(
+            czi_file,
+            args.output_dir,
+            output_format=args.output_format,
+            channel=args.channel,
+            z_slice=args.z_slice,
+            timepoint=args.timepoint,
+            resize=resize,
+        )
+
 
 if __name__ == "__main__":
-
-    # Check if the input and output directories exist
-    if not os.path.exists(input_dir):
-        print(f"Error: Input directory '{input_dir}' does not exist.")
-        
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir)
-
-    # Get a list of all czi files in the input directory
-    czi_files = glob.glob(os.path.join(input_dir, '*.czi'))
-
-    # Process each czi file
-    for czi_file in tqdm(czi_files, desc="Processing czi files", unit="file"):
-        print(f"Processing: {czi_file}")
-        convert_czi_to_image(czi_file, output_dir, output_format)
-
-
-'''
-# Reshape the czi file
-reshaped_image = np.reshape(image, (image_dimensions[0], image_dimensions[3], image_dimensions[4], image_dimensions[1]))
-cv2.imwrite("0.png", reshaped_image[0])
-
-# Check reshape czi dimensions
-reshaped_dimensions = np.shape(reshaped_image)
-print("re_czi_dimensions:", reshaped_dimensions)
-'''
-
-# # save image
-# for i in range(reshaped_dimensions[0]):
-#     cv2.imwrite(f"image_{i}.png", reshaped_image[i])
-
-
-# 將.czi轉換成.png檔案
-# aicsimageio.imsave("path/to/save/your/output.png", image)
+    main()
