@@ -421,7 +421,7 @@ if cb_or_mito == '0':
         binary3[np.where(binary3 == 255)] = 1
 
         skeleton = skeletonize(binary3)
-        branch_data = summarize(Skeleton(skeleton))
+        branch_data = summarize(Skeleton(skeleton), separator='-')
 
         ###----------- Branches num./len. per mito -----------###
         branch_len = list(branch_data['branch-distance'])
