@@ -1,5 +1,6 @@
 # Mitochondrial segmentation by Ping-Yu and Shuan-Zhih
 
+import argparse
 import csv
 import os
 import re
@@ -13,12 +14,31 @@ from skan import Skeleton, draw, summarize
 from skimage.exposure import adjust_sigmoid
 from skimage.morphology import skeletonize
 
+# optional CLI arguments (prompts interactively for any omitted argument)
+parser = argparse.ArgumentParser(description="Mitochondrial and cell border segmentation analysis.")
+parser.add_argument("--npy_folder", default=None, help="Folder containing *_seg.npy files.")
+parser.add_argument("--tif_folder", default=None, help="Folder containing original image files.")
+parser.add_argument(
+    "--cb_or_mito",
+    choices=["0", "1"],
+    default=None,
+    help="What kind of images to crop: cellborder (1) or mito (0).",
+)
+parser.add_argument("--pixel_size", type=float, default=None, help="Pixel size in microns.")
+parser.add_argument(
+    "--analysis_mode",
+    choices=["1", "2", "3"],
+    default=None,
+    help="Mitochondria analysis mode: whole original images (1), individual segmented cells (2), or all cells of each original image (3).",
+)
+args = parser.parse_args()
+
 # assign path of folder
-npy_folder = input("Please enter the npy folder:")
-tif_folder = input("Please enter the tif folder:")
+npy_folder = args.npy_folder if args.npy_folder is not None else input("Please enter the npy folder:")
+tif_folder = args.tif_folder if args.tif_folder is not None else input("Please enter the tif folder:")
 
 # save cropping images to new folder
-cb_or_mito = input("What kind of images do you want to crop, cellborder(1) or mito(0)?:")
+cb_or_mito = args.cb_or_mito if args.cb_or_mito is not None else input("What kind of images do you want to crop, cellborder(1) or mito(0)?:")
 if cb_or_mito == '1':
     output_folder = os.path.join(os.path.dirname(tif_folder), 'cellborder_mask')
 elif cb_or_mito == '0':
@@ -31,7 +51,7 @@ if not os.path.exists(output_folder):
     os.makedirs(output_folder)
 
 # enter the pixel_size
-pixel_size = float(input("Please enter the pixel size (microns):"))
+pixel_size = args.pixel_size if args.pixel_size is not None else float(input("Please enter the pixel size (microns):"))
 
 # get all .npy files - exclude merged_seg.npy files, only process original segmentation files
 npy_files = [f for f in os.listdir(npy_folder)
@@ -709,7 +729,7 @@ if cb_or_mito == '0':
         print("All cell mitochondria analysis completed!")
 
     # Let the user choose the analysis mode
-    analysis_mode = input("Choose mitochondria analysis mode - whole original images(1), individual segmented cells(2), or all cells of each original image(3): ")
+    analysis_mode = args.analysis_mode if args.analysis_mode is not None else input("Choose mitochondria analysis mode - whole original images(1), individual segmented cells(2), or all cells of each original image(3): ")
 
     if analysis_mode == '1':
         # Whole original image analysis

@@ -43,19 +43,30 @@ This project uses [uv](https://docs.astral.sh/uv/) to manage the Python environm
 
 ### Run
 
+Run interactively (prompts for each option):
+
 ```sh
 uv run analyAC.py
 ```
 
-The script asks for the following inputs:
+Or pass any subset of options as CLI arguments (only omitted options are prompted):
 
-| Prompt | Meaning |
-| --- | --- |
-| `Please enter the npy folder` | Folder containing the `*_seg.npy` files |
-| `Please enter the tif folder` | Folder containing the original images |
-| `cellborder(1) or mito(0)` | What kind of images to crop: `1` for cell border, `0` for mitochondria |
-| `Please enter the pixel size (microns)` | Physical size of one pixel, e.g. `0.035` |
-| Analysis mode (mito only) | `1` whole original images, `2` individual segmented cells, `3` all cells of each original image (default) |
+```sh
+uv run analyAC.py \
+  --npy_folder /path/to/npy \
+  --tif_folder /path/to/tif \
+  --cb_or_mito 0 \
+  --pixel_size 0.035 \
+  --analysis_mode 3
+```
+
+| CLI Flag | Prompt | Meaning |
+| --- | --- | --- |
+| `--npy_folder` | `Please enter the npy folder` | Folder containing the `*_seg.npy` files |
+| `--tif_folder` | `Please enter the tif folder` | Folder containing the original images |
+| `--cb_or_mito` | `cellborder(1) or mito(0)` | What kind of images to crop: `1` for cell border, `0` for mitochondria |
+| `--pixel_size` | `Please enter the pixel size (microns)` | Physical size of one pixel, e.g. `0.035` |
+| `--analysis_mode` | Analysis mode (mito only) | `1` whole original images, `2` individual segmented cells, `3` all cells of each original image |
 
 ### Output
 
@@ -68,3 +79,8 @@ Outputs are written next to the tif folder (in its parent directory):
   - `cell_to_original_mapping.csv`: maps each cell image to its original image
   - `mito_analysis_per_cell/`, `mito_analysis_segmented_cells/` or `mito_analysis_results/`
     (depending on the analysis mode): mitochondria statistics CSVs, masks and skeleton images
+
+## Related Utilities
+
+- [hsiang-han/README.md](hsiang-han/README.md): convert `.czi` microscopy files to `.tif`/`.png`/`.jpg` with optional resizing (`czi_to_image.py`).
+- [kevin-wu/README.md](kevin-wu/README.md): separate cell-division tracking and classification pipeline.
