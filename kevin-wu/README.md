@@ -13,7 +13,7 @@ Stored in the latest GitHub release
 
 ## Usage
 
-- Segmentation：Run `cellpose_run.py` for the cellpose GUI to segment the cells and fine-tune your model.
+- Segmentation: Run `cellpose_run.py` for the cellpose GUI to segment the cells and fine-tune your model.
 - `dice_score_per_file.py` for the DICE score for the model.
 - `extend.py` for image augmentation.
 - `pca.py` to convert RGB into greyscale images.

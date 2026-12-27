@@ -17,7 +17,7 @@ from metrics import confusion_matrix, macro_f1_from_cm
 from utils import set_seed
 from torchvision.models import densenet161
 
-# 放在檔案頂端的 import（與 DenseNet 並存即可）
+# Place import at top of file (coexists with DenseNet)
 try:
     from torchvision.models import convnext_tiny, ConvNeXt_Tiny_Weights
     _HAS_CNX_WEIGHTS = True
@@ -28,11 +28,11 @@ except Exception:
 
 class ConvNeXtCellClassifier(nn.Module):
     """
-    - 完全不同於 DenseNet/ViT 的 ConvNeXt 架構（Conv-only、Large-kernel DW Conv）
-    - in_ch 可不是 3：自動改第一層 patchify conv 的輸入通道
-    - 輸出接口與你的 DenseNetCellClassifier 相同：forward(x)->(B, num_classes)
-    - 保留屬性名稱：features / head（你的 optimizer 用 "head" 區分學習率會照樣運作）
-    - freeze_until：>0 會凍結前兩個 stage（含 stem）
+    - ConvNeXt architecture, distinct from DenseNet/ViT (Conv-only, large-kernel DW Conv)
+    - in_ch may differ from 3: automatically adapts the first patchify conv input channels
+    - Same output interface as DenseNetCellClassifier: forward(x)->(B, num_classes)
+    - Preserves attribute names: features / head (optimizer matching on "head" still works)
+    - freeze_until: >0 freezes the first two stages (including stem)
     """
     def __init__(self, in_ch=4, num_classes=3, pretrained=True, freeze_until=0, drop=0.2):
         super().__init__()
@@ -89,8 +89,8 @@ class ConvNeXtCellClassifier(nn.Module):
         return self.head(g)
 
 
-# ==================== 全域設定：3 類 ====================
-NUM_CLASSES = 3  # 0:1to1, 1:1to2, 2:1to4(含k=3或4)
+# ==================== Global settings: 3 classes ====================
+NUM_CLASSES = 3  # 0:1to1, 1:1to2, 2:1to4 (includes k=3 or 4)
 
 
 def build_ema_full_state_dict(model: nn.Module, ema):
@@ -750,13 +750,13 @@ def main():
     ap.add_argument("--geom_dist", type=int, default=1)
     ap.add_argument("--accum_steps", type=int, default=1)
 
-    # 新增功能
-    ap.add_argument("--gradcam_n", type=int, default=6, help="每次最佳模型更新時，輸出幾張 Grad-CAM 樣本")
-    ap.add_argument("--save_gradcam", type=int, default=1, help="是否儲存 Grad-CAM 視覺化")
-    ap.add_argument("--hpo", type=int, default=0, help="1: 啟動自動 hyperparameter optimization")
-    ap.add_argument("--hpo_trials", type=int, default=8, help="HPO 要試幾組參數")
-    ap.add_argument("--hpo_epochs", type=int, default=8, help="每組 trial 先跑幾個 epoch")
-    ap.add_argument("--hpo_refit_best", type=int, default=1, help="搜尋完後是否用最佳參數再正式重跑")
+    # Additional features
+    ap.add_argument("--gradcam_n", type=int, default=6, help="Number of Grad-CAM samples to save each time the best model updates")
+    ap.add_argument("--save_gradcam", type=int, default=1, help="Whether to save Grad-CAM visualizations")
+    ap.add_argument("--hpo", type=int, default=0, help="1: Enable automatic hyperparameter optimization")
+    ap.add_argument("--hpo_trials", type=int, default=8, help="Number of HPO parameter trials")
+    ap.add_argument("--hpo_epochs", type=int, default=8, help="Number of epochs per trial")
+    ap.add_argument("--hpo_refit_best", type=int, default=1, help="Whether to re-run full training with the best params after HPO")
     args = ap.parse_args()
 
     if args.hpo == 1:

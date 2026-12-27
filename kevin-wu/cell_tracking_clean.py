@@ -7,31 +7,31 @@ import csv
 from skimage.measure import label, regionprops
 
 def natural_key(string):
-    """用於自然排序的 key function"""
+    """Key function for natural sorting"""
     return [int(s) if s.isdigit() else s for s in re.split(r'(\d+)', string)]
 
 def calculate_iou(mask1, mask2):
-    """計算兩個遮罩的 IoU (Intersection over Union)"""
+    """Compute IoU (Intersection over Union) between two masks"""
     intersection = np.logical_and(mask1, mask2)
     union = np.logical_or(mask1, mask2)
     iou = np.sum(intersection) / np.sum(union) if np.sum(union) > 0 else 0
     return iou
 
 def process_tracking(npy_folder):
-    """處理細胞追蹤並返回追蹤結果"""
-    # 初始化追蹤結果
-    global_color_assignments = {}  # 儲存每個時間點的細胞對應的全域 ID
-    parent_map = {}  # 儲存每個細胞的母細胞 ID
-    generation_map = {}  # 儲存每個細胞的世代
-    current_global_id = 1  # 全域 ID 計數器
+    """Run cell tracking and return tracking results"""
+    # Initialize tracking results
+    global_color_assignments = {}  # Store global ID assigned to each cell per timepoint
+    parent_map = {}  # Store parent cell ID for each cell
+    generation_map = {}  # Store generation number for each cell
+    current_global_id = 1  # Global ID counter
     
-    # 取得所有 .npy 文件並排序
+    # Collect and sort all .npy files
     npy_files = [f for f in os.listdir(npy_folder) 
                  if (f.endswith('_seg.npy') or f.endswith('_seg_updated.npy'))
                  and not f.endswith('_merged_seg.npy')]
     npy_files.sort(key=natural_key)
     
-    # 載入 merged mask 資料
+    # Load merged mask data
     merged_data = {}
     for npy_file in npy_files:
         base_name = re.sub(r'_seg(_updated)?$', '', os.path.splitext(npy_file)[0])
@@ -45,12 +45,12 @@ def process_tracking(npy_folder):
                 time_point = int(time_match.group(1)) if time_match else -1
                 merged_data[time_point] = data['masks']
     
-    # 處理每個時間點
+    # Process each timepoint
     prev_masks = None
     prev_time = None
     
     for npy_file in npy_files:
-        # 載入當前幀的遮罩
+        # Load current frame mask
         data = np.load(os.path.join(npy_folder, npy_file), allow_pickle=True).item()
         if 'masks' not in data:
             continue
@@ -59,13 +59,13 @@ def process_tracking(npy_folder):
         time_match = re.search(r'T(\d+)', npy_file)
         current_time = int(time_match.group(1)) if time_match else -1
         
-        # 取得當前幀的 merged mask
+        # Get current frame merged mask
         current_merged_mask = merged_data.get(current_time, None)
         
-        # 處理每個細胞標籤
-        for label in np.unique(current_masks)[1:]:  # 跳過背景 0
+        # Process each cell label
+        for label in np.unique(current_masks)[1:]:  # Skip background 0
             if current_time == 0:
-                # T0：使用 merged mask 分組
+                # T0: group by merged mask
                 if current_merged_mask is not None:
                     label_region = (current_masks == label)
                     for ml in np.unique(current_merged_mask)[1:]:
@@ -78,13 +78,13 @@ def process_tracking(npy_folder):
                         global_color_assignments[(current_time, label)] = f"cell_{label}"
                         generation_map[(current_time, label)] = 0
             else:
-                # Tn：尋找最佳配對
+                # Tn: find best match
                 current_cell_mask = (current_masks == label)
-                best_iou = 0.7  # IoU 閾值
+                best_iou = 0.7  # IoU threshold
                 best_prev_label = None
                 
                 if prev_masks is not None:
-                    # 與前一幀的所有細胞比較
+                    # Compare with all cells in the previous frame
                     for prev_label in np.unique(prev_masks)[1:]:
                         prev_cell_mask = (prev_masks == prev_label)
                         iou = calculate_iou(current_cell_mask, prev_cell_mask)
@@ -93,19 +93,19 @@ def process_tracking(npy_folder):
                             best_prev_label = prev_label
                 
                 if best_prev_label is not None:
-                    # 找到對應的母細胞
+                    # Found matching parent cell
                     parent_id = global_color_assignments.get((prev_time, best_prev_label))
                     global_color_assignments[(current_time, label)] = parent_id
                     parent_map[parent_id] = parent_id
                     generation_map[(current_time, label)] = generation_map.get((prev_time, best_prev_label), 0)
                 else:
-                    # 檢查是否為分裂事件
+                    # Check if this is a division event
                     if current_merged_mask is not None:
                         label_region = (current_masks == label)
                         for ml in np.unique(current_merged_mask)[1:]:
                             merged_region = (current_merged_mask == ml)
                             if np.sum(np.logical_and(label_region, merged_region)) > 0:
-                                # 計算同一 merged group 的細胞數
+                                # Count cells in the same merged group
                                 count = len([k for k, v in global_color_assignments.items() 
                                          if k[0] == current_time and 
                                          v.startswith(f"merged_{ml}")])
@@ -113,7 +113,7 @@ def process_tracking(npy_folder):
                                 global_color_assignments[(current_time, label)] = str(ml)
                                 parent_map[new_id] = str(ml)
 
-                                # 自動取得上一代 generation 並 +1
+                                # Get previous generation and add 1
                                 parent_generation = 0
                                 for (t, l), g in global_color_assignments.items():
                                     if t == current_time - 1 and g == str(ml):
@@ -122,19 +122,19 @@ def process_tracking(npy_folder):
                                 generation_map[(current_time, label)] = parent_generation + 1
                                 break
                         else:
-                            # 新細胞
+                            # New cell
                             new_id = f"cell_{current_global_id}"
                             global_color_assignments[(current_time, label)] = new_id
                             current_global_id += 1
                             generation_map[(current_time, label)] = 0
                     else:
-                        # 無 merged mask 資訊
+                        # No merged mask info
                         new_id = f"cell_{current_global_id}"
                         global_color_assignments[(current_time, label)] = new_id
                         current_global_id += 1
                         generation_map[(current_time, label)] = 0
         
-        # 更新前一幀資訊
+        # Update previous frame info
         prev_masks = current_masks
         prev_time = current_time
     
@@ -152,15 +152,15 @@ def process_tracking(npy_folder):
 #     image_root="/home/kevinwu/Desktop/output_folder/out/"
 # ):
 #     """
-#     只做分類與（可選）輸出 merged 區域，且「每個 merged 區塊都同時儲存 .tiff 與 .npy」。
-#     - 依 merged 區塊內與 seg 的重疊 label 數 k 分到 1to1/1to2/1to3/1to4
-#     - 若有原圖、尺寸相符則輸出原圖裁切；否則輸出該區域的二值遮罩影像（tiff）
-#     - .npy 內容為 dict，含：base, label_id, category, k, overlap_labels, bbox, merged_crop_mask, seg_crop_mask, has_original_image
-#     - summary_all.txt 紀錄每個 merged 區塊的分類結果與輸出檔名
+#     Only classifies and (optionally) exports merged regions, saving both .tiff and .npy for every merged block.
+#     - Classified into 1to1/1to2/1to3/1to4 by the number k of overlapping seg labels in each merged block
+#     - If the original image exists with matching size, save its crop; otherwise save the binary mask image (.tiff)
+#     - .npy stores a dict with: base, label_id, category, k, overlap_labels, bbox, merged_crop_mask, seg_crop_mask, has_original_image
+#     - summary_all.txt logs the classification result and output filenames for each merged block
 #     """
 #     os.makedirs(output_folder, exist_ok=True)
 
-#     # 建立分類子資料夾
+#     # Create category subfolders
 #     categories = ["1to1", "1to2", "1to3", "1to4"]
 #     for cat in categories:
 #         os.makedirs(os.path.join(output_folder, cat), exist_ok=True)
@@ -168,7 +168,7 @@ def process_tracking(npy_folder):
 #     summary_path = os.path.join(output_folder, "summary_all.txt")
 #     summary_lines = []
 
-#     # 只處理 *_merged_seg.npy
+#     # Only process *_merged_seg.npy
 #     npy_files = [f for f in os.listdir(npy_folder) if f.endswith('_merged_seg.npy')]
 #     npy_files.sort()
 
@@ -179,7 +179,7 @@ def process_tracking(npy_folder):
 #         seg_path = os.path.join(npy_folder, seg_fname)
 
 #         if not os.path.exists(seg_path):
-#             print(f" 找不到對應的原始檔案：{seg_fname}")
+#             print(f" Corresponding original file not found: {seg_fname}")
 #             continue
 
 #         merged_data = np.load(merged_path, allow_pickle=True).item()
@@ -188,17 +188,17 @@ def process_tracking(npy_folder):
 #         merged_mask = merged_data.get("masks")
 #         seg_mask = seg_data.get("masks")
 #         if merged_mask is None or seg_mask is None:
-#             print(f" {merged_fname} 或 {seg_fname} 缺少 'masks'")
+#             print(f" {merged_fname} or {seg_fname} is missing 'masks'")
 #             continue
 
-#         # 原圖路徑
+#         # Original image path
 #         img_path = os.path.join(image_root, base_name + ".tiff")
 #         if os.path.exists(img_path):
 #             original_img = cv2.imread(img_path, cv2.IMREAD_UNCHANGED)
 #         else:
 #             original_img = None
 
-#         # 尺寸檢查
+#         # Size check
 #         H, W = merged_mask.shape[:2]
 #         if original_img is not None:
 #             if original_img.ndim == 2:
@@ -206,12 +206,12 @@ def process_tracking(npy_folder):
 #             else:
 #                 h_img, w_img = original_img.shape[:2]
 #             if (H, W) != (h_img, w_img):
-#                 print(f"⚠️ 尺寸不符：mask=({H},{W}) vs image=({h_img},{w_img})，改用遮罩影像")
+#                 print(f"⚠️ Size mismatch: mask=({H},{W}) vs image=({h_img},{w_img}), using mask image instead")
 #                 original_img = None
 
-#         assert merged_mask.shape == seg_mask.shape, "mask 尺寸不一致"
+#         assert merged_mask.shape == seg_mask.shape, "mask size mismatch"
 
-#         # 逐個 merged label
+#         # Iterate over merged labels
 #         merged_labels = np.unique(merged_mask)
 #         merged_labels = merged_labels[merged_labels != 0]
 
@@ -224,7 +224,7 @@ def process_tracking(npy_folder):
 #             y_min, x_min = coords.min(axis=0)
 #             y_max, x_max = coords.max(axis=0)
 
-#             # 分類：該 merged 區內有幾個 seg label
+#             # Classify: count seg labels inside this merged region
 #             overlap_labels = np.unique(seg_mask[region_mask])
 #             overlap_labels = overlap_labels[overlap_labels != 0]
 #             k = len(overlap_labels)
@@ -233,29 +233,29 @@ def process_tracking(npy_folder):
 #             elif k == 3: category = "1to3"
 #             else:        category = "1to4"
 
-#             # 準備輸出檔名（同名 .tiff 與 .npy）
+#             # Prepare output filenames (matching .tiff and .npy)
 #             stem = f"{base_name}_label_{label_id}"
 #             tiff_path = os.path.join(output_folder, category, stem + ".tiff")
 #             npy_out_path = os.path.join(output_folder, category, stem + ".npy")
 
-#             # 產生裁切用資料
+#             # Build cropped arrays
 #             merged_region_mask_crop = region_mask[y_min:y_max+1, x_min:x_max+1].astype(np.uint8)
 #             seg_region_mask_crop = (seg_mask[y_min:y_max+1, x_min:x_max+1] > 0).astype(np.uint8)
 
-#             # 影像輸出（tiff）：原圖裁切 or 遮罩影像
+#             # Image output (tiff): original crop or mask image
 #             has_original = False
 #             if save_merged_crops:
 #                 if original_img is not None:
 #                     crop = original_img[y_min:y_max+1, x_min:x_max+1]
 #                     has_original = True
 #                 else:
-#                     # 用 merged 的二值遮罩做單通道影像
+#                     # Use binary merged mask as single-channel image
 #                     crop = (merged_region_mask_crop * 255).astype(np.uint8)
 
-#                 # 確保可寫入 tiff
+#                 # Ensure writable as tiff
 #                 cv2.imwrite(tiff_path, crop)
 
-#             # .npy 記錄完整資訊（方便之後訓練/重建）
+#             # Save full metadata to .npy (for later training/reconstruction)
 #             out_dict = {
 #                 "base": base_name,
 #                 "label_id": int(label_id),
@@ -263,8 +263,8 @@ def process_tracking(npy_folder):
 #                 "k": int(k),
 #                 "overlap_labels": [int(v) for v in overlap_labels.tolist()],
 #                 "bbox": [int(y_min), int(x_min), int(y_max), int(x_max)],  # [ymin, xmin, ymax, xmax]
-#                 "merged_crop_mask": merged_region_mask_crop,              # 該 merged 區域裁切的二值遮罩
-#                 "seg_crop_mask": seg_region_mask_crop,                    # 該區域內是否屬於任一 seg 的二值遮罩
+#                 "merged_crop_mask": merged_region_mask_crop,              # Cropped binary mask of this merged region
+#                 "seg_crop_mask": seg_region_mask_crop,                    # Binary mask of any seg label inside this region
 #                 "has_original_image": bool(has_original),
 #                 "source": {
 #                     "merged_path": merged_path,
@@ -272,10 +272,10 @@ def process_tracking(npy_folder):
 #                     "image_path": (img_path if os.path.exists(img_path) else None),
 #                 },
 #             }
-#             # 小心：numpy 不能直接存 bool/np.ndarray 以外的複雜物件? -> 我們用 allow_pickle=True 讀回
+#             # Note: reload with allow_pickle=True since dict contains bool/np.ndarray objects
 #             np.save(npy_out_path, out_dict, allow_pickle=True)
 
-#             # 摘要
+#             # Summary
 #             summary_lines.append(
 #                 f"[{base_name}] MergedLabel={label_id}  "
 #                 f"overlap={list(map(int, overlap_labels))}  "
@@ -284,14 +284,14 @@ def process_tracking(npy_folder):
 #                 f"npy={os.path.basename(npy_out_path)}\n"
 #             )
 
-#             print(f" {base_name} label {label_id} → {category}（已輸出 .tiff 與 .npy 到 {category}/）")
+#             print(f" {base_name} label {label_id} → {category} (saved .tiff and .npy to {category}/)")
 
-#     # 寫 summary
+#     # Write summary
 #     with open(summary_path, "w") as f:
 #         f.writelines(summary_lines)
-#     print(f" 已寫入總結：{summary_path}")
+#     print(f" Summary written to: {summary_path}")
 
-# #單顆加多顆的存檔
+# # Save single-cell and multi-cell crops
 # def extract_and_classify_labels(
 #     npy_folder,
 #     output_folder,
@@ -300,9 +300,9 @@ def process_tracking(npy_folder):
 #     save_single_cells=True
 # ):
 #     """
-#     每個 merged 區塊：
-#       - 存 .tiff (原圖裁切或遮罩) + .npy (meta)
-#       - 若 k>=2 並且 save_single_cells=True，則再把裡面每顆 seg 單細胞切出來，各自存 .tiff + .npy
+#     For each merged block:
+#       - Save .tiff (original crop or mask) + .npy (meta)
+#       - If k>=2 and save_single_cells=True, also crop each seg single cell and save .tiff + .npy
 #     """
 #     os.makedirs(output_folder, exist_ok=True)
 #     categories = ["1to1", "1to2", "1to3", "1to4"]
@@ -321,7 +321,7 @@ def process_tracking(npy_folder):
 #         seg_path = os.path.join(npy_folder, seg_fname)
 
 #         if not os.path.exists(seg_path):
-#             print(f"[跳過] 找不到 seg：{seg_fname}")
+#             print(f"[Skip] seg not found: {seg_fname}")
 #             continue
 
 #         merged_data = np.load(merged_path, allow_pickle=True).item()
@@ -330,13 +330,13 @@ def process_tracking(npy_folder):
 #         seg_mask = seg_data.get("masks")
 
 #         if merged_mask is None or seg_mask is None:
-#             print(f"[跳過] {base}: seg/merged 缺少 'masks'")
+#             print(f"[Skip] {base}: seg/merged missing 'masks'")
 #             continue
 
-#         assert merged_mask.shape == seg_mask.shape, f"{base}: seg/merged 尺寸不一致"
+#         assert merged_mask.shape == seg_mask.shape, f"{base}: seg/merged size mismatch"
 #         H, W = merged_mask.shape[:2]
 
-#         # 原圖
+#         # Original image
 #         img_path = os.path.join(image_root, base + ".tiff")
 #         original_img = None
 #         if os.path.exists(img_path):
@@ -347,7 +347,7 @@ def process_tracking(npy_folder):
 #                 else:
 #                     h_img, w_img = original_img.shape[:2]
 #                 if (H, W) != (h_img, w_img):
-#                     print(f"⚠️ 尺寸不符：mask=({H},{W}) vs image=({h_img},{w_img})，改用遮罩影像")
+#                     print(f"⚠️ Size mismatch: mask=({H},{W}) vs image=({h_img},{w_img}), using mask image instead")
 #                     original_img = None
 
 #         merged_labels = np.unique(merged_mask)
@@ -361,7 +361,7 @@ def process_tracking(npy_folder):
 #             y_min, x_min = coords.min(axis=0)
 #             y_max, x_max = coords.max(axis=0)
 
-#             # 分類 k
+#         # Classify k
 #             overlap_labels = np.unique(seg_mask[region_mask])
 #             overlap_labels = overlap_labels[overlap_labels != 0]
 #             k = len(overlap_labels)
@@ -377,7 +377,7 @@ def process_tracking(npy_folder):
 #             merged_crop_mask = region_mask[y_min:y_max+1, x_min:x_max+1].astype(np.uint8)
 #             seg_crop_mask = (seg_mask[y_min:y_max+1, x_min:x_max+1] > 0).astype(np.uint8)
 
-#             # 輸出 merged 影像
+#             # Export merged image
 #             has_original = False
 #             if save_merged_crops:
 #                 if original_img is not None:
@@ -405,7 +405,7 @@ def process_tracking(npy_folder):
 #             }
 #             np.save(npy_out, out_dict, allow_pickle=True)
 
-#             # 如果要逐顆切
+#             # If cropping individual cells
 #             if save_single_cells and k >= 2:
 #                 for s in overlap_labels:
 #                     single_mask = (seg_mask == s) & region_mask
@@ -414,7 +414,7 @@ def process_tracking(npy_folder):
 #                     sy_min, sx_min = syx.min(axis=0)
 #                     sy_max, sx_max = syx.max(axis=0)
 
-#                     # 裁切
+#                     # Crop
 #                     if original_img is not None:
 #                         cell_crop = original_img[sy_min:sy_max+1, sx_min:sx_max+1].copy()
 #                         local_mask = single_mask[sy_min:sy_max+1, sx_min:sx_max+1]
@@ -446,25 +446,25 @@ def process_tracking(npy_folder):
 #                 f"[{base}] merged={label_id} k={k} category={category} "
 #                 f"tiff={os.path.basename(tiff_out)} npy={os.path.basename(npy_out)}\n"
 #             )
-#             print(f"{base} merged={label_id} → {category}（已輸出 merged .tiff/.npy，單細胞 {('有' if (save_single_cells and k>=2) else '無')}）")
+#             print(f"{base} merged={label_id} → {category} (saved merged .tiff/.npy, single cells: {('yes' if (save_single_cells and k>=2) else 'no')})")
 
 #     with open(summary_path, "w") as f:
 #         f.writelines(summary_lines)
-#     print(f"已寫入總結：{summary_path}")
+#     print(f"Summary written to: {summary_path}")
 
 
 
 
 # def extract_and_classify_labels(npy_folder, output_folder, save_merged_crops=True):
 #     """
-#     只做分類與（可選）輸出 merged 區域裁切，不再對 seg 做逐顆細胞裁切。
-#     - 依 merged 區塊內與 seg 的重疊 label 數 k 分到 1to1/1to2/1to3/1to4
-#     - 若有原圖、尺寸相符則輸出 merged 區域裁切；否則輸出該區域的二值遮罩
-#     - 輸出 summary_all.txt 紀錄每個 merged 區塊的分類結果
+#     Only classifies and (optionally) exports merged region crops, without cropping individual seg cells.
+#     - Classified into 1to1/1to2/1to3/1to4 by the number k of overlapping seg labels in each merged block
+#     - If the original image exists with matching size, save merged region crop; otherwise save binary mask
+#     - Write summary_all.txt logging the classification result of each merged block
 #     """
 #     os.makedirs(output_folder, exist_ok=True)
 
-#     # 建立分類子資料夾（統一使用 1to4）
+#     # Create category subfolders (unified naming with 1to4)
 #     categories = ["1to1", "1to2", "1to3", "1to4"]
 #     for cat in categories:
 #         os.makedirs(os.path.join(output_folder, cat), exist_ok=True)
@@ -472,11 +472,11 @@ def process_tracking(npy_folder):
 #     summary_path = os.path.join(output_folder, "summary_all.txt")
 #     summary_lines = []
 
-#     # 僅找 *_merged_seg.npy
+#     # Only search for *_merged_seg.npy
 #     npy_files = [f for f in os.listdir(npy_folder) if f.endswith('_merged_seg.npy')]
 #     npy_files.sort()
 
-#     # 固定原圖資料夾（可按需修改）
+#     # Fixed original image folder (modify as needed)
 #     image_root = "/home/kevinwu/Desktop/output_folder/out/"
 
 #     for merged_fname in npy_files:
@@ -486,7 +486,7 @@ def process_tracking(npy_folder):
 #         seg_path = os.path.join(npy_folder, seg_fname)
 
 #         if not os.path.exists(seg_path):
-#             print(f" 找不到對應的原始檔案：{seg_fname}")
+#             print(f" Corresponding original file not found: {seg_fname}")
 #             continue
 
 #         merged_data = np.load(merged_path, allow_pickle=True).item()
@@ -495,17 +495,17 @@ def process_tracking(npy_folder):
 #         merged_mask = merged_data.get("masks")
 #         seg_mask = seg_data.get("masks")
 #         if merged_mask is None or seg_mask is None:
-#             print(f" {merged_fname} 或 {seg_fname} 缺少 'masks'")
+#             print(f" {merged_fname} or {seg_fname} is missing 'masks'")
 #             continue
 
-#         # --- 從固定資料夾讀原圖（若存在且尺寸相符才用來裁切） ---
+#         # --- Load original image from fixed folder (used for cropping only if present and size matches) ---
 #         img_path = os.path.join(image_root, base_name + ".tiff")
 #         if not os.path.exists(img_path):
 #             original_img = None
 #         else:
 #             original_img = cv2.imread(img_path, cv2.IMREAD_UNCHANGED)
 
-#         # 尺寸檢查
+#         # Size check
 #         H, W = merged_mask.shape[:2]
 #         if original_img is not None:
 #             if original_img.ndim == 2:
@@ -513,12 +513,12 @@ def process_tracking(npy_folder):
 #             else:
 #                 h_img, w_img = original_img.shape[:2]
 #             if (H, W) != (h_img, w_img):
-#                 print(f"⚠️ 尺寸不符：mask=({H},{W}) vs image=({h_img},{w_img})，改用遮罩輸出")
+#                 print(f"⚠️ Size mismatch: mask=({H},{W}) vs image=({h_img},{w_img}), using mask output instead")
 #                 original_img = None
 
-#         assert merged_mask.shape == seg_mask.shape, "mask 尺寸不一致"
+#         assert merged_mask.shape == seg_mask.shape, "mask size mismatch"
 
-#         # 逐個 merged label
+#         # Iterate over merged labels
 #         merged_labels = np.unique(merged_mask)
 #         merged_labels = merged_labels[merged_labels != 0]
 
@@ -531,7 +531,7 @@ def process_tracking(npy_folder):
 #             y_min, x_min = coords.min(axis=0)
 #             y_max, x_max = coords.max(axis=0)
 
-#             # 分類（看 merged 區內 seg 有幾個不同 label）
+#             # Classify (count distinct seg labels inside this merged region)
 #             overlap_labels = np.unique(seg_mask[region_mask])
 #             overlap_labels = overlap_labels[overlap_labels != 0]
 #             k = len(overlap_labels)
@@ -542,7 +542,7 @@ def process_tracking(npy_folder):
 
 #             merged_name = f"{base_name}_label_{label_id}.png"
 
-#             # 只輸出 merged 區域（原圖裁切或遮罩），不再逐顆 seg 裁切
+#             # Only export merged region (original crop or mask), no per-cell seg cropping
 #             if save_merged_crops:
 #                 if original_img is not None:
 #                     merged_crop = original_img[y_min:y_max+1, x_min:x_max+1]
@@ -551,7 +551,7 @@ def process_tracking(npy_folder):
 #                     merged_crop = (region_mask[y_min:y_max+1, x_min:x_max+1].astype(np.uint8) * 255)
 #                     cv2.imwrite(os.path.join(output_folder, category, merged_name), merged_crop)
 
-#             # 累積摘要
+#             # Accumulate summary
 #             summary_lines.append(
 #                 f"[{base_name}] MergedLabel={label_id}  "
 #                 f"overlap={list(map(int, overlap_labels))}  "
@@ -559,12 +559,12 @@ def process_tracking(npy_folder):
 #                 f"merged_crop={merged_name if save_merged_crops else 'N/A'}\n"
 #             )
 
-#             print(f" {base_name} label {label_id} → {category}（已輸出到 {category}/，不做逐顆切割）")
+#             print(f" {base_name} label {label_id} → {category} (saved to {category}/ without per-cell cropping)")
 
 #     with open(summary_path, "w") as f:
 #         f.writelines(summary_lines)
 
-#     print(f" 已寫入總結：{summary_path}")
+#     print(f" Summary written to: {summary_path}")
 
 
 
@@ -577,7 +577,7 @@ def extract_and_classify_labels(
     save_single_cells=True
 ):
     """
-    只輸出「已切開的單細胞」，不存 merged block。
+    Only exports cropped single cells, without saving the merged block.
     """
     os.makedirs(output_folder, exist_ok=True)
     categories = ["1to1", "1to2", "1to3", "1to4"]
@@ -596,7 +596,7 @@ def extract_and_classify_labels(
         seg_path = os.path.join(npy_folder, seg_fname)
 
         if not os.path.exists(seg_path):
-            print(f"[跳過] 找不到 seg：{seg_fname}")
+            print(f"[Skip] seg not found: {seg_fname}")
             continue
 
         merged_data = np.load(merged_path, allow_pickle=True).item()
@@ -605,13 +605,13 @@ def extract_and_classify_labels(
         seg_mask = seg_data.get("masks")
 
         if merged_mask is None or seg_mask is None:
-            print(f"[跳過] {base}: seg/merged 缺少 'masks'")
+            print(f"[Skip] {base}: seg/merged missing 'masks'")
             continue
 
-        assert merged_mask.shape == seg_mask.shape, f"{base}: seg/merged 尺寸不一致"
+        assert merged_mask.shape == seg_mask.shape, f"{base}: seg/merged size mismatch"
         H, W = merged_mask.shape[:2]
 
-        # 原圖
+        # Original image
         img_path = os.path.join(image_root, base + ".tiff")
         original_img = None
         if os.path.exists(img_path):
@@ -622,7 +622,7 @@ def extract_and_classify_labels(
                 else:
                     h_img, w_img = original_img.shape[:2]
                 if (H, W) != (h_img, w_img):
-                    print(f"⚠️ 尺寸不符：mask=({H},{W}) vs image=({h_img},{w_img})，改用遮罩影像")
+                    print(f"⚠️ Size mismatch: mask=({H},{W}) vs image=({h_img},{w_img}), using mask image instead")
                     original_img = None
 
         merged_labels = np.unique(merged_mask)
@@ -633,7 +633,7 @@ def extract_and_classify_labels(
             coords = np.argwhere(region_mask)
             if coords.size == 0: continue
 
-            # 找出這個 merged block 包含幾顆 seg
+            # Find how many seg cells this merged block contains
             overlap_labels = np.unique(seg_mask[region_mask])
             overlap_labels = overlap_labels[overlap_labels != 0]
             k = len(overlap_labels)
@@ -642,8 +642,8 @@ def extract_and_classify_labels(
             elif k == 3: category = "1to3"
             else:        category = "1to4"
 
-            # === 只存單顆 ===
-            if save_single_cells and k >= 1:   # k>=1 代表至少有一顆細胞
+            # === Save single cells only ===
+            if save_single_cells and k >= 1:   # k>=1 means at least one cell
                 for s in overlap_labels:
                     single_mask = (seg_mask == s) & region_mask
                     if not np.any(single_mask): continue
@@ -651,7 +651,7 @@ def extract_and_classify_labels(
                     sy_min, sx_min = syx.min(axis=0)
                     sy_max, sx_max = syx.max(axis=0)
 
-                    # 裁切
+                    # Crop
                     if original_img is not None:
                         cell_crop = original_img[sy_min:sy_max+1, sx_min:sx_max+1].copy()
                         local_mask = single_mask[sy_min:sy_max+1, sx_min:sx_max+1]
@@ -683,34 +683,34 @@ def extract_and_classify_labels(
                         f"[{base}] merged={label_id} seg={s} → {category} "
                         f"tiff={os.path.basename(tiff_cell)} npy={os.path.basename(npy_cell)}\n"
                     )
-                print(f"{base} merged={label_id} → {category}（已輸出 {len(overlap_labels)} 顆單細胞）")
+                print(f"{base} merged={label_id} → {category} (saved {len(overlap_labels)} single cells)")
 
     with open(summary_path, "w") as f:
         f.writelines(summary_lines)
-    print(f"已寫入總結：{summary_path}")
+    print(f"Summary written to: {summary_path}")
 
     #############################################################
    
  
 def main():
-    # 設定你的資料夾路徑
+    # Set your folder paths
     npy_folder = "/home/kevinwu/Desktop/output_folder/out_old/L/"
 
-    # 執行細胞追蹤
+    # Run cell tracking
     tracking_result = process_tracking(npy_folder)
 
     global_ids = tracking_result['global_color_assignments']
     parent_map = tracking_result['parent_map']
     generation_map = tracking_result['generation_map']
 
-    # 印出每個細胞的資訊
-    print("=== 細胞追蹤結果 ===")
+    # Print info for each cell
+    print("=== Cell Tracking Results ===")
     for (time, label), global_id in sorted(global_ids.items()):
         generation = generation_map.get((time, label), 0)
         parent = parent_map.get(global_id, "N/A")
         print(f"T{time} - Label {label} → Global ID: {global_id}, Generation: {generation}, Parent: {parent}")
 
-    # 可選：儲存成 CSV
+    # Optional: save to CSV
     save_csv = True
     if save_csv:
         csv_path = "tracking_output.csv"
@@ -721,7 +721,7 @@ def main():
                 generation = generation_map.get((time, label), 0)
                 parent = parent_map.get(global_id, "N/A")
                 writer.writerow([time, label, global_id, generation, parent])
-        print(f"\n 已儲存追蹤結果至：{csv_path}")
+        print(f"\n Tracking results saved to: {csv_path}")
 
     output_folder = "/home/kevinwu/Desktop/1to4_LMS/"
 

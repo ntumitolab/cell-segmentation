@@ -13,8 +13,8 @@ from data_from_merged_2 import SingleCellFromMerged
 from metrics import confusion_matrix, macro_f1_from_cm
 from utils import set_seed
 
-# ==================== 全域設定：3 類 ====================
-NUM_CLASSES = 3  # 0:1to1, 1:1to2, 2:1to4(含k=3或4)
+# ==================== Global settings: 3 classes ====================
+NUM_CLASSES = 3  # 0:1to1, 1:1to2, 2:1to4 (includes k=3 or 4)
 
 # -------------------- UNet building blocks --------------------
 class DoubleConv(nn.Module):
@@ -41,7 +41,7 @@ class Down(nn.Module):
 
 # -------------------- Attention / Pooling / ASPP --------------------
 class SEBlock(nn.Module):
-    """簡潔版 SE 注意力"""
+    """Lightweight SE attention"""
     def __init__(self, ch, r=16):
         super().__init__()
         self.pool = nn.AdaptiveAvgPool2d(1)
@@ -55,7 +55,7 @@ class SEBlock(nn.Module):
         return x * w
 
 class GeM(nn.Module):
-    """Generalized Mean Pooling；支援 mask 權重（數值穩定版）"""
+    """Generalized Mean Pooling; supports mask weights (numerically stable)"""
     def __init__(self, p=3.0, eps=1e-6, p_min=1.0, p_max=6.0, learn_p=False):
         super().__init__()
         self.eps = eps
@@ -741,11 +741,11 @@ def main():
     ap.add_argument("--se", type=int, default=1)
     ap.add_argument("--gem_p", type=float, default=3.0)
     ap.add_argument("--learn_gem_p", type=int, default=0)
-    ap.add_argument("--hpo", type=int, default=0, help="1=啟用自動 hyperparameter optimization")
-    ap.add_argument("--hpo_trials", type=int, default=12, help="HPO trial 數")
-    ap.add_argument("--hpo_epochs", type=int, default=12, help="每個 HPO trial 的 epoch 數")
-    ap.add_argument("--hpo_seed", type=int, default=2026, help="HPO 取樣 seed")
-    ap.add_argument("--hpo_refit_best", type=int, default=0, help="HPO 結束後是否用最佳參數重跑完整訓練")
+    ap.add_argument("--hpo", type=int, default=0, help="1=enable automatic hyperparameter optimization")
+    ap.add_argument("--hpo_trials", type=int, default=12, help="Number of HPO trials")
+    ap.add_argument("--hpo_epochs", type=int, default=12, help="Number of epochs per HPO trial")
+    ap.add_argument("--hpo_seed", type=int, default=2026, help="HPO sampling seed")
+    ap.add_argument("--hpo_refit_best", type=int, default=0, help="Whether to re-run full training with the best params after HPO")
     args = ap.parse_args()
 
     if args.hpo == 1:

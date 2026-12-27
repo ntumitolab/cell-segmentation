@@ -162,7 +162,7 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
     merge_groups = {label: {label} for label in labels}
 
     for label in labels:
-        #  加這行：確保目前的 label group不超過4人
+        #  Ensure the current label group does not exceed 4 members
         if len(merge_groups.get(label, {label})) > 4:
             continue
 
@@ -185,11 +185,11 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
                 delta_e = deltaE_ciede94(rgb2lab(color / 255.0), rgb2lab(ncolor / 255.0))
 
                 if delta_e <= merge:
-                    # 合併
+                    # Merge
                     merge_seg[nmask] = label
                     relabeling[nlabel] = label
 
-                    # 更新 group
+                    # Update group
                     for sublabel in merged_set:
                         merge_groups[sublabel] = merged_set
 
@@ -197,12 +197,12 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
                         print(f"Merge: {label} and {nlabel}, Group size: {len(merged_set)}")
 
                 if len(merge_groups[label]) > 4:
-                    break  # 達到4個就break
+                    break  # Break once 4 members are reached
 
-    # ✅ 加這段：二次全域檢查
+    # ✅ Secondary global check
     for label, group in merge_groups.items():
         if len(group) > 4:
-            raise RuntimeError(f"❌ 找到超過4個的群組！label={label}, group={group}")
+            raise RuntimeError(f"❌ Found group with more than 4 members! label={label}, group={group}")
 
     return merge_seg, relabeling
 
@@ -212,7 +212,7 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
 # def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
 #                                    merge: float, debug_mode: bool):
 #     """
-#     使用全局追蹤限制每個區域的合併總數不超過4。
+#     Use global tracking to limit the total merged count per region to at most 4.
 #     """
 #     assert rgb_img.dtype == np.uint8, "rgb_img.dtype != np.uint8"
     
@@ -223,15 +223,15 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
     
 #     labels = list(np.unique(merge_seg))
 #     if 0 in labels:
-#         labels.remove(0)  # 移除背景標籤
-#     random.shuffle(labels)  # 隨機順序處理標籤
+#         labels.remove(0)  # Remove background label
+#     random.shuffle(labels)  # Process labels in random order
     
-#     # 全局追蹤合併集合
+#     # Global tracking of merged sets
 #     merge_groups = {label: {label} for label in labels}
 
 #     for label in labels:
 #         if len(merge_groups[label]) > 4:
-#             continue  # 超過限制的區域跳過
+#             continue  # Skip regions over the limit
 
 #         mask = (merge_seg == label)
 #         if np.sum(mask) > 0:
@@ -241,30 +241,30 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
 
 #             for nlabel in nlabels:
 #                 if nlabel == 0 or nlabel == label:
-#                     continue  # 跳過背景或自身
+#                     continue  # Skip background or self
 
 #                 if len(merge_groups[label].union(merge_groups[nlabel])) > 4:
-#                     continue  # 若合併後超過4個則跳過
+#                     continue  # Skip if merging would exceed 4
 
 #                 nmask = (merge_seg == nlabel)
 #                 ncolor = get_average_rgb_v2(nmask, rgb_img, qL=0.5, qR=0.9)[1]
 #                 delta_e = deltaE_ciede94(rgb2lab(color / 255.0), rgb2lab(ncolor / 255.0))
 
 #                 if delta_e <= merge:
-#                     # 合併操作
+#                     # Perform merge
 #                     merge_seg[nmask] = label
 #                     relabeling[nlabel] = label
 
-#                     # 更新全局合併集合
+#                     # Update global merged sets
 #                     merge_groups[label] = merge_groups[label].union(merge_groups[nlabel])
 #                     for sublabel in merge_groups[nlabel]:
-#                         merge_groups[sublabel] = merge_groups[label]  # 同步更新所有成員
+#                         merge_groups[sublabel] = merge_groups[label]  # Sync all members
 
 #                     if debug_mode:
 #                         print(f"Merge: {label} and {nlabel}, Total: {len(merge_groups[label])}")
 
 #                 if len(merge_groups[label]) > 4:
-#                     break  # 若達到限制則停止進一步合併
+#                     break  # Stop further merging once limit is reached
 
 #     return merge_seg, relabeling
 
@@ -284,7 +284,7 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
 #     for label in labels:
 #         if label == 0: continue # skip background
 #         mask = (merge_seg == label)
-#         if np.sum(mask) > 0: # merge 後會跳號， mask 可能會沒東西
+#         if np.sum(mask) > 0: # Label IDs may have gaps after merge, so mask can be empty
 #             # color = get_average_rgb(mask, rgb_img, avg_ratio=0.5)[1] # get self color
 #             color = get_average_rgb_v2(mask, rgb_img, qL=0.5, qR=0.9)[1] # get self color
 #             mask_dila = dila(mask, iterations=2) # find neighbor
@@ -315,7 +315,7 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
 # def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
 #                       merge: float, debug_mode: bool):
 #     """
-#     將相鄰且顏色相近的區域合併並返回合併後的標籤影像與標籤對應字典。
+#     Merge adjacent regions with similar colors and return the merged label image and label mapping dict.
 #     """
 
 #     assert rgb_img.dtype == np.uint8, "rgb_img.dtype != np.uint8"
@@ -360,7 +360,7 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
 # def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
 #                              merge: float, debug_mode: bool):
 #     """
-#     嚴格限制每個區域的合併總數不超過4，包括直接和間接合併的所有區域。
+#     Strictly limit the total merged count per region to at most 4, including all direct and indirect merges.
 #     """
 #     assert rgb_img.dtype == np.uint8, "rgb_img.dtype != np.uint8"
     
@@ -371,19 +371,19 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
     
 #     labels = list(np.unique(merge_seg))
 #     if 0 in labels:
-#         labels.remove(0)  # 移除背景標籤
-#     random.shuffle(labels)  # 隨機順序處理標籤
+#         labels.remove(0)  # Remove background label
+#     random.shuffle(labels)  # Process labels in random order
     
-#     # 全局合併集合
+#     # Global merged sets
 #     merge_groups = {label: {label} for label in labels}
 
 #     for label in labels:
 #         if len(merge_groups[label]) > 4:
-#             continue  # 超過限制的區域跳過
+#             continue  # Skip regions over the limit
 
 #         mask = (merge_seg == label)
 #         if np.sum(mask) > 0:
-#             # 計算當前區域的平均 RGB 顏色
+#             # Compute mean RGB color of the current region
 #             color = get_average_rgb_v2(mask, rgb_img, qL=0.5, qR=0.9)[1]
 #             mask_dila = dila(mask, iterations=2)
 #             nlabels = np.unique(merge_seg[mask_dila])
@@ -392,33 +392,33 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
 #                 if nlabel == 0 or nlabel == label:
 #                     continue
 
-#                 # 檢查合併後的集合大小是否超過限制
+#                 # Check whether the merged set size exceeds the limit
 #                 combined_size = len(merge_groups[label].union(merge_groups[nlabel]))
 #                 if combined_size > 4:
 #                     if debug_mode:
 #                         print(f"Skipping merge of {label} and {nlabel}: combined size {combined_size} exceeds limit")
-#                     continue  # 跳過合併
+#                     continue  # Skip merge
 
 #                 nmask = (merge_seg == nlabel)
 #                 ncolor = get_average_rgb_v2(nmask, rgb_img, qL=0.5, qR=0.9)[1]
 
-#                 # 計算顏色差異（DeltaE）
+#                 # Compute color difference (DeltaE)
 #                 delta_e = deltaE_ciede94(rgb2lab(color / 255.0), rgb2lab(ncolor / 255.0))
 
 #                 if delta_e <= merge:
-#                     # 合併操作
+#                     # Perform merge
 #                     merge_seg[nmask] = label
 #                     relabeling[nlabel] = label
 
-#                     # 更新全局合併集合
+#                     # Update global merged sets
 #                     merge_groups[label] = merge_groups[label].union(merge_groups[nlabel])
 #                     for sublabel in merge_groups[nlabel]:
-#                         merge_groups[sublabel] = merge_groups[label]  # 同步更新所有成員
+#                         merge_groups[sublabel] = merge_groups[label]  # Sync all members
 
 #                     if debug_mode:
 #                         print(f"Merge: {label} and {nlabel}, New Group Size: {len(merge_groups[label])}")
 
-#                 # 如果合併後的集合大小達到限制，停止進一步合併
+#                 # Stop further merging if the merged set size reaches the limit
 #                 if len(merge_groups[label]) > 4:
 #                     if debug_mode:
 #                         print(f"Stopping merges for {label}: group size {len(merge_groups[label])} reached limit")
@@ -430,7 +430,7 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
 # def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
 #                              merge: float, debug_mode: bool):
 #     """
-#     嚴格限制每個區域的合併總數不超過4，包括直接和間接合併的所有區域。
+#     Strictly limit the total merged count per region to at most 4, including all direct and indirect merges.
 #     """
 #     assert rgb_img.dtype == np.uint8, "rgb_img.dtype != np.uint8"
     
@@ -441,19 +441,19 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
     
 #     labels = list(np.unique(merge_seg))
 #     if 0 in labels:
-#         labels.remove(0)  # 移除背景標籤
-#     random.shuffle(labels)  # 隨機順序處理標籤
+#         labels.remove(0)  # Remove background label
+#     random.shuffle(labels)  # Process labels in random order
     
-#     # 全局合併集合
+#     # Global merged sets
 #     merge_groups = {label: {label} for label in labels}
 
 #     for label in labels:
 #         if len(merge_groups[label]) > 4:
-#             continue  # 超過限制的區域跳過
+#             continue  # Skip regions over the limit
 
 #         mask = (merge_seg == label)
 #         if np.sum(mask) > 0:
-#             # 計算當前區域的平均 RGB 強度
+#             # Compute mean RGB intensity of the current region
 #             color = get_average_rgb_v2(mask, rgb_img, qL=0.5, qR=0.9)[1]
 #             r_mean, g_mean, b_mean = color
             
@@ -464,46 +464,46 @@ def merge_similar_rgb(seg: np.ndarray, rgb_img: np.ndarray,
 #                 if nlabel == 0 or nlabel == label:
 #                     continue
 
-#                 # 檢查合併後的集合大小是否超過限制
+#                 # Check whether the merged set size exceeds the limit
 #                 combined_size = len(merge_groups[label].union(merge_groups[nlabel]))
 #                 if combined_size > 4:
 #                     if debug_mode:
 #                         print(f"Skipping merge of {label} and {nlabel}: combined size {combined_size} exceeds limit")
-#                     continue  # 跳過合併
+#                     continue  # Skip merge
 
 #                 nmask = (merge_seg == nlabel)
 #                 ncolor = get_average_rgb_v2(nmask, rgb_img, qL=0.5, qR=0.9)[1]
 #                 nr_mean, ng_mean, nb_mean = ncolor
 
-#                 # 計算顏色差異（DeltaE）
+#                 # Compute color difference (DeltaE)
 #                 delta_e = deltaE_ciede94(rgb2lab(color / 255.0), rgb2lab(ncolor / 255.0))
 
-#                 # 計算 RGB 強度差異
+#                 # Compute RGB intensity difference
 #                 rgb_diff = np.sqrt((r_mean - nr_mean) ** 2 +
 #                                    (g_mean - ng_mean) ** 2 +
 #                                    (b_mean - nb_mean) ** 2)
 
-#                 # 加權總差異：70% DeltaE + 30% RGB 差異
+#                 # Weighted total difference: 70% DeltaE + 30% RGB difference
 #                 total_diff = 0.7 * delta_e + 0.3 * rgb_diff
 
-#                 # 判斷是否合併
+#                 # Decide whether to merge
 #                 if total_diff <= merge:
-#                     # 嘗試合併
+#                     # Try merging
 #                     merge_seg[nmask] = label
 #                     merge_groups[label] = merge_groups[label].union(merge_groups[nlabel])
 
-#                     # 更新全局合併集合
+#                     # Update global merged sets
 #                     for sublabel in merge_groups[nlabel]:
 #                         merge_groups[sublabel] = merge_groups[label]
 
 #                     if debug_mode:
 #                         print(f"Merge: {label} and {nlabel}, Total Diff: {total_diff:.2f}")
 
-#                 # 合併後再次檢查集合大小，回滾合併
+#                 # Re-check set size after merge and roll back if exceeded
 #                 if len(merge_groups[label]) > 4:
-#                     # 回滾操作
-#                     merge_seg[nmask] = nlabel  # 恢復標籤
-#                     merge_groups[label] -= merge_groups[nlabel]  # 恢復集合
+#                     # Roll back merge
+#                     merge_seg[nmask] = nlabel  # Restore label
+#                     merge_groups[label] -= merge_groups[nlabel]  # Restore set
 #                     if debug_mode:
 #                         print(f"Rolling back merge of {label} and {nlabel}: group size exceeds limit")
 #                     break
@@ -519,15 +519,15 @@ def draw_label_on_image(seg: np.ndarray, rgb_img: np.ndarray,
     """
     assert rgb_img.dtype == np.uint8, "rgb_img.dtype != np.uint8"
     
-    # 計算每個 label 區域的屬性
+    # Compute properties for each label region
     props = measure.regionprops(seg)
     
-    # 使用 PIL 在影像上寫入文字
+    # Draw text on the image using PIL
     pil_img = Image.fromarray(rgb_img)
     draw = ImageDraw.Draw(pil_img)
-    font = ImageFont.load_default()  # 使用預設字體，也可以指定自定義字體
+    font = ImageFont.load_default()  # Use default font; a custom font can also be specified
     
-    # 對每個區域的屬性進行迭代，並在重心位置標上 label 值
+    # Iterate over region properties and label each centroid with its label value
     for prop in props:
         
         cY, cX = prop.centroid
@@ -537,19 +537,19 @@ def draw_label_on_image(seg: np.ndarray, rgb_img: np.ndarray,
         else:
             label_text = str(prop.label)
         
-        # 計算文字的大小
+        # Compute text size
         text_size = draw.textsize(label_text, font=font)
         text_width, text_height = text_size
         
-        # 計算置中後的文字位置
+        # Compute centered text position
         text_position = (cX - text_width / 2, cY - text_height / 2)
         
-        # 畫陰影
+        # Draw shadow
         shadow_offset = 2 # pixels
         shadow_position = (text_position[0] + shadow_offset, text_position[1] + shadow_offset)
         draw.text(shadow_position, label_text, fill="#000000", font=font)
         
-        # 畫主要文字
+        # Draw main text
         if prop.label in relabeling:
             draw.text(text_position, label_text, fill="#FF0000", font=font)
         else:
@@ -600,7 +600,7 @@ def single_slic_labeling(dst_dir:Path, img_path:Path,
     new_label = np.max(labels) + 1 # new (re-index) label start
     for label in labels:
         mask = (seg1 == label)
-        if np.sum(mask) > 0: # SLIC 生成的 labels 會跳號， mask 可能會沒東西
+        if np.sum(mask) > 0: # SLIC-generated labels may have gaps, so mask can be empty
             color = get_average_rgb(mask, img, avg_ratio=1.0)[1]
             color_dist = simple_col_dis(color, (0, 0, 0)) # compare with 'background'
             if color_dist <= dark:

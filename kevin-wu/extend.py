@@ -7,7 +7,7 @@ from albumentations import (
 import cv2
 import random
 import copy
-# 資料夾設定
+# Folder settings
 image_dir = "/home/kevinwu/Desktop/output_folder/out_600/"
 mask_dir = "/home/kevinwu/Desktop/output_folder/out_600/"
 aug_img_dir = "/home/kevinwu/Desktop/output_folder/out_600_extend/"
@@ -15,28 +15,28 @@ aug_mask_dir = "/home/kevinwu/Desktop/output_folder/out_600_extend/"
 os.makedirs(aug_img_dir, exist_ok=True)
 os.makedirs(aug_mask_dir, exist_ok=True)
 
-# 定義同步變形的 augment 組合
+# Define synchronized augmentation pipeline
 augment = Compose([
     HorizontalFlip(p=0.5),
     VerticalFlip(p=0.5),
     Rotate(limit=90, p=0.5),
     RandomBrightnessContrast(p=0.3)
-], additional_targets={'mask': 'mask'})  # 讓 mask 跟著 image 一起變形
+], additional_targets={'mask': 'mask'})  # Transform mask together with image
 
-n_aug = 15  # 每張圖片額外生成幾張
+n_aug = 15  # Number of augmented images to generate per input image
 
-# 執行同步變形
+# Run synchronized augmentation
 for fname in os.listdir(image_dir):
     if fname.endswith(".tif") or fname.endswith(".tiff"):
         base_name = os.path.splitext(fname)[0]
         img_path = os.path.join(image_dir, fname)
         mask_path = os.path.join(mask_dir, f"{base_name}_seg.npy")
         if not os.path.exists(mask_path):
-            print(f"[跳過] 找不到 mask：{mask_path}")
+            print(f"[Skip] Mask not found: {mask_path}")
             continue
-        # 讀圖與對應 mask
+        # Load image and corresponding mask
         image = tiff.imread(img_path)
-        seg_data = np.load(mask_path, allow_pickle=True).item() # 假設是 cellpose 結構
+        seg_data = np.load(mask_path, allow_pickle=True).item() # Assume cellpose structure
         # for key, val in seg_data.items():
         #     print(f"{key} => {val}")
 
@@ -44,14 +44,14 @@ for fname in os.listdir(image_dir):
         mask = seg_data["masks"]
         
         if image.shape[:2] != mask.shape[:2]:
-            print(f"[尺寸不一致] image: {image.shape}, mask: {mask.shape}，自動 resize 中...")
+            print(f"[Shape mismatch] image: {image.shape}, mask: {mask.shape}, resizing automatically...")
             mask = cv2.resize(mask, (image.shape[1], image.shape[0]), interpolation=cv2.INTER_NEAREST)
         for i in range(n_aug):
             augmented = augment(image=image, mask=mask)
             
             aug_img = augmented['image']
             aug_mask = augmented['mask']
-            # 儲存
+            # Save
             
             
             aug_name = f"{base_name}_aug{i+1}"
@@ -73,16 +73,16 @@ for fname in os.listdir(image_dir):
                 
             np.save(os.path.join(aug_mask_dir, f"{aug_name}_seg.npy"), seg_data)
             # for k, v in seg_data.items():
-            #     print(f"\n【{k}】")
-            #     print(f"  型別: {type(v)}")
+            #     print(f"\n[{k}]")
+            #     print(f"  type: {type(v)}")
             #     if isinstance(v, np.ndarray):
             #         print(f"  shape: {v.shape}, dtype: {v.dtype}")
-            #         print(f"  範例數值 (前10): {v.flat[:10]}")
+            #         print(f"  sample values (first 10): {v.flat[:10]}")
             #     elif isinstance(v, (list, tuple)):
-            #         print(f"  長度: {len(v)}，前幾個值: {v[:5]}")
+            #         print(f"  length: {len(v)}, first few values: {v[:5]}")
             #     else:
-            #         print(f"  值: {v}")
+            #         print(f"  value: {v}")
 
 
-print("影像與 mask 同步變形完成")
+print("Image and mask synchronized augmentation completed")
 

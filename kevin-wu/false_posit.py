@@ -56,14 +56,14 @@ def compare_all_instance_masks(gt_dir, pr_dir, output_txt):
         gt_path = os.path.join(gt_dir, gt_fname)
 
         if not os.path.exists(gt_path):
-            print(f"[⚠️] 找不到 Ground Truth: {gt_fname}")
+            print(f"[⚠️] Ground Truth not found: {gt_fname}")
             continue
 
         try:
             pr_data = np.load(pr_path, allow_pickle=True)
             gt_data = np.load(gt_path, allow_pickle=True)
         except Exception as e:
-            print(f" 讀取失敗：{pr_fname} or {gt_fname}：{e}")
+            print(f" Failed to read: {pr_fname} or {gt_fname}: {e}")
             continue
 
         pr_mask = pr_data.item().get('masks') if pr_data.dtype == object else pr_data
@@ -77,7 +77,7 @@ def compare_all_instance_masks(gt_dir, pr_dir, output_txt):
                 (gt_mask.shape[1], gt_mask.shape[0]), Image.NEAREST))
 
         result = compute_instance_overlap(gt_mask, pr_mask)
-        # === 新增錯誤率計算 ===
+        # === Error rate calculation ===
         gt_count = result["gt_total"]
         err = (result["miss"] + result["false_positive"])
         error_rate = err / gt_count if gt_count > 0 else 0
@@ -96,7 +96,7 @@ def compare_all_instance_masks(gt_dir, pr_dir, output_txt):
         print(f"[✓] {pr_fname}: GT={result['gt_total']} PR={result['pr_total']} "
               f"Match={result['matched']} Miss={result['miss']} FP={result['false_positive']}")
 
-    # 輸出統計文字檔
+    # Write statistics text file
     with open(output_txt, 'w') as f:
         for fname, res in results:
             f.write(f"{fname}:\n")
@@ -113,15 +113,15 @@ def compare_all_instance_masks(gt_dir, pr_dir, output_txt):
         f.write(f"Total Missed: {total_miss}\n")
         f.write(f"Total False Positives: {total_fp}\n")
         f.write(f"Average Error Rate: {np.mean(error_rates):.3f}\n")
-    print(f" 所有統計結果已儲存至：{output_txt}")
-      # === 畫圖統計 ===
+    print(f" All statistics saved to: {output_txt}")
+      # === Plot statistics ===
     image_names = [fname.replace('_seg.npy', '') for fname, _ in results]
     matched = np.array([res["matched"] for _, res in results], dtype=float)
     missed = np.array([res["miss"] for _, res in results], dtype=float)
     false_positive = np.array([res["false_positive"] for _, res in results], dtype=float)
 
     total = matched + missed + false_positive
-    total[total == 0] = 1  # 避免除以 0
+    total[total == 0] = 1  # Avoid division by zero
 
     matched_norm = matched / total
     missed_norm = missed / total
@@ -146,15 +146,15 @@ def compare_all_instance_masks(gt_dir, pr_dir, output_txt):
     plt.savefig(plot_path, dpi=300)
     plt.close()
 
-    print(f" Normalized 匹配結果圖已儲存至：{plot_path}")
+    print(f" Normalized matching result plot saved to: {plot_path}")
 def main():
     print(" Instance Mask Comparison Tool")
-    gt_dir = input("請輸入 Ground Truth 資料夾路徑（含 _group_seg.npy）: ").strip()
-    pr_dir = input("請輸入 Prediction 資料夾路徑（含 _seg.npy）: ").strip()
+    gt_dir = input("Enter Ground Truth folder path (containing _group_seg.npy): ").strip()
+    pr_dir = input("Enter Prediction folder path (containing _seg.npy): ").strip()
     output_txt = os.path.join(pr_dir, "instance_comparison_summary_old_6.txt")
 
     if not os.path.isdir(gt_dir) or not os.path.isdir(pr_dir):
-        print("錯誤：請確認路徑正確且為資料夾")
+        print("Error: Please confirm the paths are valid folders")
         return
 
     compare_all_instance_masks(gt_dir, pr_dir, output_txt)

@@ -9,7 +9,7 @@
 # # from data_from_merged_2 import SingleCellFromMerged
 # # from metrics import confusion_matrix, macro_f1_from_cm
 # # from utils import set_seed
-# # # 盡量相容不同 torchvision 版本
+# # # Stay compatible with different torchvision versions
 # # try:
 # #     from torchvision.models import vit_b_16, ViT_B_16_Weights
 # #     _HAS_VIT_WEIGHTS = True
@@ -17,31 +17,31 @@
 # #     from torchvision.models.vision_transformer import vit_b_16
 # #     _HAS_VIT_WEIGHTS = False
 
-# # # ==================== 全域設定：3 類 ====================
-# # NUM_CLASSES = 3  # 0:1to1, 1:1to2, 2:1to4(含k=3或4)
+# # # ==================== Global settings: 3 classes ====================
+# # NUM_CLASSES = 3  # 0:1to1, 1:1to2, 2:1to4 (includes k=3 or 4)
 # # # -------------------- Vision Transformer (ViT-B/16) classifier --------------------
 # # class ViTCellClassifier(nn.Module):
 # #     """
-# #     - in_ch 可不是 3（支援 RGB/Gray + mask + 幾何通道）
-# #     - 直接改 patch-embed 的 conv 輸入通道
-# #     - head 改成 Dropout -> 256 -> ReLU -> Dropout -> num_classes（與你 DenseNet 版一致）
-# #     - freeze_until: >0 則凍結 backbone，只訓練 heads
+# #     - in_ch may differ from 3 (supports RGB/Gray + mask + geometry channels)
+# #     - Directly modify patch-embed conv input channels
+# #     - Replace head with Dropout -> 256 -> ReLU -> Dropout -> num_classes (matches DenseNet version)
+# #     - freeze_until: >0 freezes backbone and only trains heads
 # #     """
 # #     def __init__(self, in_ch=4, num_classes=3, pretrained=True, freeze_until=0, drop=0.2):
 # #         super().__init__()
 
-# #         # 建 ViT-B/16
+# #         # Build ViT-B/16
 # #         if _HAS_VIT_WEIGHTS:
 # #             weights = ViT_B_16_Weights.IMAGENET1K_V1 if pretrained else None
 # #             m = vit_b_16(weights=weights)
 # #         else:
-# #             # 舊版 API 相容：weights 也接受字串
+# #             # Legacy API compatibility: weights also accepts a string
 # #             m = vit_b_16(weights=("IMAGENET1K_V1" if pretrained else None))
 
-# #         # ---- 改 patch embedding 的 conv 讓它吃 in_ch ----
+# #         # ---- Modify patch embedding conv to accept in_ch ----
 # #         conv = getattr(m, "conv_proj", None)
 # #         if conv is None:
-# #             # timm/其它實作可能是 patch_embed.proj
+# #             # timm/other implementations may use patch_embed.proj
 # #             patch_embed = getattr(m, "patch_embed", None)
 # #             conv = getattr(patch_embed, "proj", None)
 # #         if conv is None:
@@ -54,7 +54,7 @@
 # #                 padding=conv.padding, bias=(conv.bias is not None)
 # #             )
 # #             with torch.no_grad():
-# #                 w = conv.weight  # [out, 3, k, k]（原本）
+# #                 w = conv.weight  # [out, 3, k, k] (original)
 # #                 if in_ch >= 3:
 # #                     new.weight[:, :3] = w
 # #                     if in_ch > 3:
@@ -71,8 +71,8 @@
 # #             else:
 # #                 m.patch_embed.proj = new
 
-# #         # ---- 改 classification head：Dropout -> 256 -> ReLU -> Dropout -> num_classes ----
-# #         # 取出 head 輸入維度（不同版本 head 結構稍不同，保守寫法）
+# #         # ---- Replace classification head: Dropout -> 256 -> ReLU -> Dropout -> num_classes ----
+# #         # Retrieve head input dimension (varies slightly across versions; conservative lookup)
 # #         feat_ch = None
 # #         for mod in m.heads.modules():
 # #             if isinstance(mod, nn.Linear):
@@ -90,7 +90,7 @@
 
 # #         self.vit = m
 
-# #         # ---- 凍結策略（>0 就凍結 backbone，只訓練 heads）----
+# #         # ---- Freeze strategy (>0 freezes backbone, only trains heads) ----
 # #         if freeze_until > 0:
 # #             for name, p in self.vit.named_parameters():
 # #                 if "heads" not in name:
@@ -101,15 +101,15 @@
 
 # # def build_ema_full_state_dict(model: nn.Module, ema):
 # #     """
-# #     以 model.state_dict() 為底，將 EMA 追蹤到的「參數張量」覆蓋進去；
-# #     BN 的 buffers（running_mean/var, num_batches_tracked）等會原封保留，
-# #     這樣就能 strict=True 載入。
+# #     Start from model.state_dict() and overwrite with EMA-tracked parameter tensors;
+# #     BN buffers (running_mean/var, num_batches_tracked) remain intact,
+# #     allowing loading with strict=True.
 # #     """
-# #     sd = model.state_dict()  # 包含參數+buffers 的完整 dict
+# #     sd = model.state_dict()  # Full dict including parameters and buffers
 # #     if ema is None:
 # #         return sd
 # #     with torch.no_grad():
-# #         # 只覆蓋「參數」鍵；buffers 不動
+# #         # Overwrite parameter keys only; leave buffers untouched
 # #         for name, _ in model.named_parameters():
 # #             if name in ema.shadow:
 # #                 sd[name] = ema.shadow[name].detach().clone()
@@ -121,7 +121,7 @@
 # #         super().__init__()
 # #         m = densenet161(weights="IMAGENET1K_V1" if pretrained else None)
 
-# #         # 改第一層輸入通道
+# #         # Modify first-layer input channels
 # #         conv0 = m.features.conv0
 # #         if in_ch != 3:
 # #             w = conv0.weight
@@ -139,7 +139,7 @@
 # #             m.features.conv0 = new
 
 # #         self.features = m.features
-# #         feat_ch = m.classifier.in_features  # 最後特徵維度（DN161=2208）
+# #         feat_ch = m.classifier.in_features  # Final feature dimension (DN161=2208)
 
 # #         self.norm = nn.BatchNorm2d(feat_ch)
 # #         self.relu = nn.ReLU(inplace=True)
@@ -152,7 +152,7 @@
 # #             nn.Linear(256, num_classes)
 # #         )
 
-# #         # freeze_until：0=不凍；1≈凍到 denseblock2 以前（含 stem）
+# #         # freeze_until: 0=no freeze; 1~freeze up to before denseblock2 (incl. stem)
 # #         if freeze_until > 0:
 # #             for name, p in self.features.named_parameters():
 # #                 p.requires_grad = False
@@ -200,7 +200,7 @@
 # #         else:
 # #             at = torch.ones_like(pt)
 
-# #         # class weight 乘在 target 類別
+# #         # Multiply class weight on target class
 # #         if self.weight is not None:
 # #             wt = self.weight.gather(0, target)
 # #         else:
@@ -213,7 +213,7 @@
 # #             return loss.sum()
 # #         return loss
 
-# # # CB-Focal 權重（Effective Number of Samples）
+# # # CB-Focal weights (Effective Number of Samples)
 # # def class_balanced_weights(counts, beta=0.9999, device=None):
 # #     counts = np.array([max(1, c) for c in counts], dtype=np.float32)
 # #     eff_num = 1.0 - np.power(beta, counts)
@@ -277,7 +277,7 @@
 # #     for y in ys: cnt[y]+=1
 # #     return cnt, ys
 
-# # # 嚴格類別均衡的批次抽樣
+# # # Strictly class-balanced batch sampling
 # # class BalancedBatchSampler(Sampler):
 # #     def __init__(self, labels, batch_size, num_classes=NUM_CLASSES):
 # #         self.labels = np.array(labels, dtype=np.int64)
@@ -312,7 +312,7 @@
 
 # # # -------------------- simple GPU aug --------------------
 # # def random_augment(x, p_flip=0.5, p_vflip=0.5, p_rot=0.5, p_bc=0.5, p_erase=0.25):
-# #     # x: (B, C, H, W)；前 3/4 通道是影像，最後一個通道是 mask
+# #     # x: (B, C, H, W); first 3/4 channels are image, last channel is mask
 # #     B, C, H, W = x.shape
 # #     img_ch = min(3, C)
 # #     img = x[:, :img_ch]
@@ -388,10 +388,10 @@
 # #     ap.add_argument("--aug", type=int, default=1)
 # #     ap.add_argument("--tta_val", type=int, default=1)           # 1:4-TTA, 2:8-TTA
 # #     ap.add_argument("--geom_edge", type=int, default=1)
-# #     ap.add_argument("--geom_dist", type=int, default=1)         # 開啟 pseudo-distance
-# #     ap.add_argument("--accum_steps", type=int, default=1)       # 梯度累積
-# #     ap.add_argument("--la_tau", type=float, default=1.0,   help="Logit Adjustment 強度；0 關閉")
-# #     ap.add_argument("--delay_reweight_epochs", type=int, default=8, help="前 N 個 epoch 先用 CE（不做 reweight）")
+# #     ap.add_argument("--geom_dist", type=int, default=1)         # Enable pseudo-distance
+# #     ap.add_argument("--accum_steps", type=int, default=1)       # Gradient accumulation
+# #     ap.add_argument("--la_tau", type=float, default=1.0,   help="Logit Adjustment strength; 0 disables")
+# #     ap.add_argument("--delay_reweight_epochs", type=int, default=8, help="Use CE (no reweight) for the first N epochs")
 
 # #     args = ap.parse_args()
 
@@ -406,7 +406,7 @@
 # #     ds_tr = SingleCellFromMerged(args.merged_root, split="train", img_size=args.img_size, use_rgb=bool(args.rgb))
 # #     ds_va = SingleCellFromMerged(args.merged_root, split="val",   img_size=args.img_size, use_rgb=bool(args.rgb))
 
-# #     # base 通道數 + 幾何通道
+# #     # base channels + geometry channels
 # #     base_in = 4 if args.rgb else 2  # (RGB or Gray) + mask
 # #     added = (1 if args.geom_edge==1 else 0) + (1 if args.geom_dist==1 else 0)
 # #     in_ch = base_in + added
@@ -443,7 +443,7 @@
 # #         dl_tr = DataLoader(ds_tr, batch_size=args.bs, shuffle=True, **loader_kwargs)
 # #     dl_va = DataLoader(ds_va, batch_size=args.bs, shuffle=False, **loader_kwargs)
 
-# #     # ---- optimizer（差分學習率：head ×5）----
+# #     # ---- optimizer (differential LR: head x5) ----
 # #     base_lr = args.lr
 # #     decay, nodecay, head_decay, head_nodecay = [], [], [], []
 # #     for n,p in model.named_parameters():
@@ -463,7 +463,7 @@
 # #     ]
 # #     opt = optim.AdamW(param_groups)
 
-# #     # ---- Cosine with warmup（以「optimizer step」為單位）----
+# #     # ---- Cosine with warmup (in optimizer steps) ----
 # #     steps_per_epoch = len(dl_tr)
 # #     accum = max(1, args.accum_steps)
 # #     opt_steps_per_epoch = math.ceil(steps_per_epoch / accum)
@@ -484,11 +484,11 @@
 # #     no_improve = 0
 # #     global_step = 0  # optimizer steps
 
-# #     # 小工具：將 xb 加上幾何通道 & 正規化 & 截取 in_ch
+# #     # Helper: append geometry channels to xb, normalize, and slice to in_ch
 # #     def prep_input(xb):
 # #         xb = add_geom_channels(xb, rgb_mode=bool(args.rgb), use_edge=bool(args.geom_edge), use_dist=bool(args.geom_dist))
 # #         xb = xb[:, :in_ch, ...]
-# #         # ImageNet normalization for first 3 channels（RGB）
+# #         # ImageNet normalization for first 3 channels (RGB)
 # #         if args.rgb == 1 and xb.size(1) >= 3:
 # #             mean = torch.tensor([0.485, 0.456, 0.406], device=xb.device, dtype=xb.dtype).view(1,3,1,1)
 # #             std  = torch.tensor([0.229, 0.224, 0.225], device=xb.device, dtype=xb.dtype).view(1,3,1,1)
@@ -519,7 +519,7 @@
 
 # #             did_step = False
 # #             if bi % accum == 0:
-# #                 # 先反縮放再裁剪梯度，避免 AMP 導致裁剪無效
+# #                 # Unscale before clipping gradients so AMP does not break clipping
 # #                 scaler.unscale_(opt)
 # #                 torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
 
@@ -534,13 +534,13 @@
 # #                 global_step += 1
 # #                 did_step = True
 
-# #             run_loss += loss.item() * accum  # 還原原始 loss
+# #             run_loss += loss.item() * accum  # Restore unscaled loss
 
 # #             if bi % 200 == 0:
 # #                 cur_lr = sched.get_last_lr()[0]
 # #                 print(f"[E{ep:02d}] {bi}/{steps_per_epoch} loss={run_loss/bi:.4f} lr={cur_lr:.2e} gs={global_step}")
 
-# #         # 如果這個 epoch 最後沒剛好整除 accum，補一次 optimizer step
+# #         # Run one extra optimizer step if epoch length is not divisible by accum
 # #         if (steps_per_epoch % accum) != 0:
 # #             scaler.unscale_(opt)
 # #             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
@@ -549,7 +549,7 @@
 # #             if ema is not None: ema.update(model)
 # #             sched.step(); global_step += 1
 
-# #         # -------- eval（可使用 EMA 權重 + TTA） --------
+# #         # -------- eval (supports EMA weights + TTA) --------
 # #         def eval_with(model_for_eval):
 # #             model_for_eval.eval()
 # #             y_true, y_pred = [], []
@@ -564,7 +564,7 @@
 
 # #                     x0 = xb
 # #                     if args.tta_val == 2:
-# #                         # 8-TTA：rot(0/90/180/270) × {id, hflip}
+# #                         # 8-TTA: rot(0/90/180/270) x {id, hflip}
 # #                         logits_list = []
 # #                         for k in [0,1,2,3]:
 # #                             xk = torch.rot90(x0, k, dims=[2,3])
@@ -572,7 +572,7 @@
 # #                             logits_list.append(forward_once(torch.flip(xk, dims=[3])))
 # #                         logits = torch.stack(logits_list, dim=0).mean(0)
 # #                     elif args.tta_val == 1:
-# #                         # 4-TTA：id, hflip, vflip, hv
+# #                         # 4-TTA: id, hflip, vflip, hv
 # #                         logits_list = []
 # #                         logits_list.append(forward_once(x0))
 # #                         logits_list.append(forward_once(torch.flip(x0, dims=[3])))
@@ -606,7 +606,7 @@
 # #             no_improve = 0
 # #             save_p = os.path.join(args.save_dir, f"best_densenet_cell_cls_3cls.pt")
 
-# #     # ←← 這一行是關鍵：以完整 state_dict 為底，覆蓋 EMA 參數（若有）
+# #     # <-- Key line: start from full state_dict and overwrite EMA params (if present)
 # #             state_to_save = build_ema_full_state_dict(model, ema)
 
 # #             payload = {
@@ -658,7 +658,7 @@
 #     from torchvision.models import convnext_tiny
 #     _HAS_CNX_WEIGHTS = False
 
-# NUM_CLASSES = 3  # 0:1to1, 1:1to2, 2:1to4(含k=3或4)
+# NUM_CLASSES = 3  # 0:1to1, 1:1to2, 2:1to4 (includes k=3 or 4)
 
 # # ---------------- EMA ----------------
 # class EMA:
@@ -824,7 +824,7 @@
 #     return acc
 
 # def add_geom_channels(x, use_edge=True, use_dist=False):
-#     # x 的最後一個通道必須是 mask
+#     # Last channel of x must be the mask
 #     mask = x[:, -1:, ...]
 #     extra = []
 #     if use_edge: extra.append(make_edge_from_mask(mask))
@@ -1006,7 +1006,7 @@
 #         if freeze_until > 0:
 #             for p in self.features.parameters():
 #                 p.requires_grad = False
-#             # 若想只凍到前兩個 stage，可在此細分 stage index 解凍後段
+#             # To freeze only the first two stages, split stage index here and unfreeze later blocks
 
 #     def forward(self, x):
 #         f = self.features(x)
@@ -1046,7 +1046,7 @@
 #     ap.add_argument("--arch", type=str, default="vit_b_16", choices=["vit_b_16", "convnext_tiny","densenet161"])
 #     ap.add_argument("--img_size", type=int, default=224)
 #     ap.add_argument("--rgb", type=int, default=1)               # 1: RGB, 0: Gray
-#     ap.add_argument("--include_mask", type=int, default=1)      # ★ 是否把 mask 拼成通道
+#     ap.add_argument("--include_mask", type=int, default=1)      # ★ Whether to concat mask as a channel
 #     ap.add_argument("--bs", type=int, default=32)
 #     ap.add_argument("--epochs", type=int, default=60)
 #     ap.add_argument("--lr", type=float, default=3e-4)
@@ -1072,9 +1072,9 @@
 
 #     args = ap.parse_args()
 
-#     # 若開啟幾何通道，強制需要 mask 通道作為來源
+#     # If geometry channels are enabled, mask channel is required as source
 #     if (args.geom_edge == 1 or args.geom_dist == 1) and args.include_mask == 0:
-#         print("[WARN] geom_edge/dist 需要 mask 通道；自動將 --include_mask 設為 1")
+#         print("[WARN] geom_edge/dist require mask channel; automatically setting --include_mask to 1")
 #         args.include_mask = 1
 
 #     set_seed(args.seed)
@@ -1096,7 +1096,7 @@
 #         include_mask_channel=bool(args.include_mask)
 #     )
 
-#     # 計算輸入通道數：RGB/Gray + mask + 幾何
+#     # Compute input channels: RGB/Gray + mask + geometry
 #     base_in = (3 if args.rgb == 1 else 1) + (1 if args.include_mask == 1 else 0)
 #     added = (1 if args.geom_edge == 1 else 0) + (1 if args.geom_dist == 1 else 0)
 #     in_ch = base_in + added
@@ -1143,7 +1143,7 @@
 #         dl_tr = DataLoader(ds_tr, batch_size=args.bs, shuffle=True, **loader_kwargs)
 #     dl_va = DataLoader(ds_va, batch_size=args.bs, shuffle=False, **loader_kwargs)
 
-#     # ---- optimizer（head ×5 LR）----
+#     # ---- optimizer (head x5 LR) ----
 #     # This logic works for ViT as long as the new head is named `self.head`
 #     base_lr = args.lr
 #     decay, nodecay, head_decay, head_nodecay = [], [], [], []
@@ -1164,7 +1164,7 @@
 #     ]
 #     opt = optim.AdamW(param_groups)
 
-#     # ---- Cosine + warmup（以 optimizer step 為單位）----
+#     # ---- Cosine + warmup (in optimizer steps) ----
 #     steps_per_epoch = len(dl_tr)
 #     accum = max(1, args.accum_steps)
 #     opt_steps_per_epoch = math.ceil(steps_per_epoch / accum)
@@ -1186,10 +1186,10 @@
 #     global_step = 0
 
 #     def prep_input(xb):
-#         # 若包含 mask，最後一個通道就是 mask；幾何在此拼接
+#         # If mask is included, it is the last channel; geometry channels are concatenated here
 #         if args.include_mask == 1 and (args.geom_edge == 1 or args.geom_dist == 1):
 #             xb = add_geom_channels(xb, use_edge=bool(args.geom_edge), use_dist=bool(args.geom_dist))
-#         # 截到指定 in_ch（保險）
+#         # Slice to specified in_ch (safety)
 #         xb = xb[:, :in_ch, ...]
 #         # ImageNet normalization for RGB (first 3 channels)
 #         # This is correct for ViT as well.
@@ -1237,7 +1237,7 @@
 #                 cur_lr = sched.get_last_lr()[0]
 #                 print(f"[E{ep:02d}] {bi}/{steps_per_epoch} loss={run_loss/bi:.4f} lr={cur_lr:.2e} gs={global_step}")
 
-#         # 尾端補 step（若未整除）
+#         # Trailing step if not evenly divisible
 #         if (steps_per_epoch % accum) != 0:
 #             scaler.unscale_(opt)
 #             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
@@ -1331,7 +1331,7 @@
 # train_vit_subcrop_cv2fix.py
 import os, argparse, math, time, random
 import numpy as np
-import cv2  # <--- 加入 OpenCV 匯入
+import cv2  # <--- Add OpenCV import
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -1340,8 +1340,8 @@ from torch.utils.data import DataLoader, Sampler
 from torchvision import transforms
 import torchvision.transforms.functional as TF
 
-# 假設這些檔案存在於同目錄或 PYTHONPATH
-from data_from_merge_3 import SingleCellFromMerged # <--- 使用 V3 版本
+# Assume these files exist in the same directory or PYTHONPATH
+from data_from_merge_3 import SingleCellFromMerged # <--- Use V3 version
 from metrics import confusion_matrix, macro_f1_from_cm
 from utils import set_seed
 
@@ -1354,7 +1354,7 @@ except Exception:
     from torchvision.models import convnext_tiny
     _HAS_CNX_WEIGHTS = False
 
-NUM_CLASSES = 3  # 0:1to1, 1:1to2, 2:1to4(含k=3或4)
+NUM_CLASSES = 3  # 0:1to1, 1:1to2, 2:1to4 (includes k=3 or 4)
 
 # ---------------- EMA ----------------
 class EMA:
@@ -1715,9 +1715,9 @@ def main():
     ap.add_argument("--merged_root", required=True)
     ap.add_argument("--save_dir", required=True)
     ap.add_argument("--arch", type=str, default="vit_b_16", choices=["vit_b_16", "convnext_tiny","densenet161"])
-    ap.add_argument("--center_crop_h", type=int, default=1024, help="中心裁切大圖的高度")
-    ap.add_argument("--center_crop_w", type=int, default=512, help="中心裁切大圖的寬度")
-    ap.add_argument("--sub_crop_size", type=int, default=224, help="送入 ViT 的子圖塊大小")
+    ap.add_argument("--center_crop_h", type=int, default=1024, help="Height of the center-cropped large image")
+    ap.add_argument("--center_crop_w", type=int, default=512, help="Width of the center-cropped large image")
+    ap.add_argument("--sub_crop_size", type=int, default=224, help="Sub-crop size fed into ViT")
     ap.add_argument("--rgb", type=int, default=1)
     ap.add_argument("--include_mask", type=int, default=1)
     ap.add_argument("--bs", type=int, default=32, help="Batch size for *large images*")
@@ -1737,21 +1737,21 @@ def main():
     ap.add_argument("--early_stop", type=int, default=50)
     ap.add_argument("--ema", type=int, default=1)
     ap.add_argument("--ema_decay", type=float, default=0.999)
-    ap.add_argument("--aug", type=int, default=1, help="是否對 '子圖塊' 進行 TTA")
-    ap.add_argument("--tta_val", type=int, default=0, help="[已棄用] 論文方法使用 '子圖投票'，此參數無效")
+    ap.add_argument("--aug", type=int, default=1, help="Whether to apply TTA to sub-crops")
+    ap.add_argument("--tta_val", type=int, default=0, help="[Deprecated] Thesis method uses sub-crop voting; this arg has no effect")
     ap.add_argument("--geom_edge", type=int, default=1)
     ap.add_argument("--geom_dist", type=int, default=1)
     ap.add_argument("--accum_steps", type=int, default=1)
-    ap.add_argument("--train_rot_deg", type=float, default=30.0, help="論文 2.5.3.1 節，訓練時隨機旋轉角度")
-    ap.add_argument("--val_crop_step_ratio", type=float, default=0.25, help="論文 3.3 節，驗證時等距裁切的步長比例 (1/4)")
-    ap.add_argument("--val_dark_thresh", type=float, default=30.0, help="論文 2.5.3.2 節，品質控制的亮度閾值 (0-255)")
-    ap.add_argument("--val_dark_drop_ratio", type=float, default=0.65, help="論文 2.5.3.2 節，品質控制的暗部比例閾值")
-    ap.add_argument("--eval_chunk_size", type=int, default=256, help="驗證時子圖塊分批大小，避免一次吃爆 VRAM")
+    ap.add_argument("--train_rot_deg", type=float, default=30.0, help="Thesis Sec. 2.5.3.1: random rotation degrees during training")
+    ap.add_argument("--val_crop_step_ratio", type=float, default=0.25, help="Thesis Sec. 3.3: uniform crop step ratio during validation (1/4)")
+    ap.add_argument("--val_dark_thresh", type=float, default=30.0, help="Thesis Sec. 2.5.3.2: brightness threshold for quality control (0-255)")
+    ap.add_argument("--val_dark_drop_ratio", type=float, default=0.65, help="Thesis Sec. 2.5.3.2: dark-pixel ratio threshold for quality control")
+    ap.add_argument("--eval_chunk_size", type=int, default=256, help="Sub-crop batch size during validation to avoid OOM")
 
     args = ap.parse_args()
 
     if (args.geom_edge == 1 or args.geom_dist == 1) and args.include_mask == 0:
-        print("[WARN] geom_edge/dist 需要 mask 通道；自動將 --include_mask 設為 1")
+        print("[WARN] geom_edge/dist require mask channel; automatically setting --include_mask to 1")
         args.include_mask = 1
 
     set_seed(args.seed)
@@ -1763,7 +1763,7 @@ def main():
 
     # ---- datasets ----
     large_img_size = (args.center_crop_h, args.center_crop_w)
-    print(f"[INFO] 載入 '中心裁切大圖' (H, W) = {large_img_size}，將從中裁切 {args.sub_crop_size}x{args.sub_crop_size} 的子圖塊")
+    print(f"[INFO] Loading center-cropped large image (H, W) = {large_img_size}; will extract {args.sub_crop_size}x{args.sub_crop_size} sub-crops")
 
     ds_tr = SingleCellFromMerged(
         args.merged_root, split="train",
@@ -1929,7 +1929,7 @@ def main():
             if ema is not None: ema.update(model)
             sched.step(); global_step += 1
 
-        # -------- eval: 子圖塊投票 + 分批跑避免 OOM --------
+        # -------- eval: sub-crop voting + chunked inference to avoid OOM --------
         @torch.no_grad()
         def eval_with(m_for_eval):
             m_for_eval.eval()
@@ -1967,7 +1967,7 @@ def main():
                 sub_crops_batch_unnorm = torch.cat(sub_crops_list, dim=0)  # [B*N_crops, C_unnorm, S, S]
                 img_indices = torch.cat(img_indices_list, dim=0)           # [B*N_crops]
 
-                # 2. 品質控制 (OpenCV)
+                # 2. Quality control (OpenCV)
                 rgb_sub_crops = sub_crops_batch_unnorm[:, :3, :, :]
                 rgb_sub_crops_np = rgb_sub_crops.cpu().numpy().transpose(0, 2, 3, 1)
                 rgb_sub_crops_np_uint8 = (rgb_sub_crops_np * 255).astype(np.uint8)
@@ -1986,7 +1986,7 @@ def main():
                     y_pred_img.extend([0] * B)
                     continue
 
-                # 3. 對 '保留' 的子圖塊分批預測，避免一次塞爆 VRAM
+                # 3. Predict kept sub-crops in chunks to avoid exhausting VRAM
                 preserved_sub_crops_unnorm = sub_crops_batch_unnorm[preserved_indices]
                 preserved_img_indices = img_indices[preserved_indices]  # GPU tensor
 
@@ -2002,9 +2002,9 @@ def main():
                     pred_chunks.append(logits_chunk.argmax(1).cpu())
 
                 preds = torch.cat(pred_chunks, dim=0)                  # on CPU
-                preserved_img_indices_cpu = preserved_img_indices.cpu() # 同樣搬到 CPU
+                preserved_img_indices_cpu = preserved_img_indices.cpu() # Also move to CPU
 
-                # 4. 投票 (Voting)
+                # 4. Voting
                 final_preds = []
                 for b_idx in range(B):
                     votes_for_img = preds[preserved_img_indices_cpu == b_idx]

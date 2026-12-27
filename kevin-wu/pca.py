@@ -2,20 +2,20 @@ import os
 import numpy as np
 import cv2
 
-# 原始資料夾
+# Input folder
 input_folder = "/home/kevinwu/Desktop/output_folder/out_old_test/"
 
-# 輸出資料夾
+# Output folder
 output_folder = "/home/kevinwu/Desktop/output_folder/out_old_test_gray/"
 os.makedirs(output_folder, exist_ok=True)
 
 
 def pca_grayscale(image):
 
-    # 轉成 float
+    # Convert to float
     img = image.astype(np.float32)
 
-    # reshape 成 N x 3
+    # reshape to N x 3
     pixels = img.reshape(-1, 3)
 
     # PCA
@@ -45,7 +45,7 @@ for fname in os.listdir(input_folder):
         img = cv2.imread(path)
 
         if img is None:
-            print("讀取失敗:", fname)
+            print("Failed to read:", fname)
             continue
 
         gray = pca_grayscale(img)
@@ -54,6 +54,6 @@ for fname in os.listdir(input_folder):
 
         cv2.imwrite(save_path, gray)
 
-        print("完成:", fname)
+        print("Done:", fname)
 
-print("全部轉換完成")
+print("All conversions completed")
