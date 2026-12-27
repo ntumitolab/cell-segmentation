@@ -1,4 +1,4 @@
 tmp/
-
+*.7z
 .venv/
 __pycache__/
