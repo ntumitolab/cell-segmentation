@@ -4,7 +4,7 @@ Image Recognition and Cell Division Analysis using [cellpose](https://github.com
 
 ## Usage
 
-- Segmentation：Run `analyAC.py` for the cellpose GUI to segment the cells and fine-tune your model.
+- Segmentation：Run `mito-seg` for the cellpose GUI to segment the cells and fine-tune your model.
 
 ## Setup
 
@@ -32,7 +32,7 @@ This project uses [uv](https://docs.astral.sh/uv/) to manage the Python environm
    This creates a `.venv/` folder with Python 3.12 and all required packages
    (numpy, pillow, opencv, matplotlib, pandas, scikit-image, skan).
 
-## Running `analyAC.py`
+## Running `mito-seg`
 
 ### Prerequisites
 
@@ -46,13 +46,13 @@ This project uses [uv](https://docs.astral.sh/uv/) to manage the Python environm
 Run interactively (prompts for each option):
 
 ```sh
-uv run analyAC.py
+uv run mito-seg
 ```
 
 Or pass any subset of options as CLI arguments (only omitted options are prompted):
 
 ```sh
-uv run analyAC.py \
+uv run mito-seg \
   --npy_folder /path/to/npy \
   --tif_folder /path/to/tif \
   --cb_or_mito 0 \
