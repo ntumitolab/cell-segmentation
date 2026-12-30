@@ -36,7 +36,7 @@ This project uses [uv](https://docs.astral.sh/uv/) to manage the Python environm
 
 ### Prerequisites
 
-1. Segment your images with cellpose. Each image `NAME.<ext>` must have a matching
+1. Segment your images with [cellpose](https://github.com/mouseland/cellpose). Each image `NAME.<ext>` must have a matching
    `NAME_seg.npy` file (`_merged_seg.npy` files are ignored).
 2. Put the original images (`.tif`, `.tiff`, `.jpg`, `.jpeg` or `.png`) in one folder
    and the `_seg.npy` files in another (they can be the same folder).
