@@ -84,3 +84,4 @@ Outputs are written next to the tif folder (in its parent directory):
 
 - [hsiang-han/README.md](hsiang-han/README.md): convert `.czi` microscopy files to `.tif`/`.png`/`.jpg` with optional resizing (`czi_to_image.py`).
 - [kevin-wu/README.md](kevin-wu/README.md): separate cell-division tracking and classification pipeline.
+- [confocal_mito_analysis/README.md](confocal_mito_analysis/README.md): mitochondrial morphology analysis for confocal images, including mask hyperparameter search, population analysis, and single-cell analysis (`src/img_analysis.py`).
